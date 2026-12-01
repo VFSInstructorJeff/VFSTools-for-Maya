@@ -9,6 +9,7 @@ from characters.xgen_template.constants import (
     APPLY_ROW_COLOR,
     BUTTON_CLEAN_START,
     BUTTON_LOAD_TEMPLATE,
+    BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     CLEAN_START_BODY_BACKGROUND,
     CLEAN_START_HEADER_BACKGROUND,
@@ -46,7 +47,11 @@ from characters.xgen_template.constants import (
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
 )
-from characters.xgen_template.dialogs import show_completion_message, show_message
+from characters.xgen_template.dialogs import (
+    confirm_save_all_templates,
+    show_completion_message,
+    show_message,
+)
 from characters.xgen_template.menus import (
     persist_from_prefix_selection,
     persist_generation_group_selection,
@@ -102,6 +107,43 @@ def _save_template_from_window(*_):
     except Exception as error:
         cmds.warning("[X-Gen Template Tool] Save Template failed: {}".format(error))
         show_message("Save Template Error", str(error), icon="critical")
+
+
+def _save_all_templates_from_window(*_):
+    try:
+        import xgenm as xg
+        import xgenm.xgGlobal as xgg
+        from .template_io import current_palette
+
+        palette = current_palette()
+        descriptions = sorted(xg.descriptions(palette) or [])
+        if not descriptions:
+            raise RuntimeError(
+                "No XGen descriptions found in collection '{}'.".format(palette)
+            )
+
+        if not confirm_save_all_templates(descriptions):
+            return
+
+        editor = xgg.DescriptionEditor
+        saved_count = 0
+        for description in descriptions:
+            editor.setCurrentDescription(description)
+            output_path = save_template(
+                "{}.json".format(description),
+                allow_overwrite=True,
+                confirm_overwrite=False,
+            )
+            if output_path:
+                saved_count += 1
+
+        refresh_save_template_menu()
+        show_completion_message(
+            "Saved {} Template(s) from {}.".format(saved_count, palette)
+        )
+    except Exception as error:
+        cmds.warning("[X-Gen Template Tool] Save All Templates failed: {}".format(error))
+        show_message("Save All Templates Error", str(error), icon="critical")
 
 
 def _resolve_apply_template_path():
@@ -355,6 +397,23 @@ def build_ui():
         _save_template_from_window,
         pressed_color=(46, 75, 48),
         hover_color=(99, 184, 102),
+    )
+
+    _action_button(
+        BUTTON_SAVE_ALL_TEMPLATES,
+        "SAVE ALL TEMPLATES",
+        (0.36, 0.56, 0.37),
+        _tooltip(
+            225,
+            "<b><i>Saves</i></b> or "
+            "<b><i>Overwrites</i></b> <b><i>.json File</i></b> "
+            "<b><i>Templates</i></b><br>"
+            "for all <b><i>Descriptions</i></b> in the current <b><i>Collection</i></b>.",
+            "Saved into " "<b><i>/xgen/template</i></b> folder.",
+        ),
+        _save_all_templates_from_window,
+        pressed_color=(34, 58, 36),
+        hover_color=(76, 148, 79),
     )
 
     # Row 1: Selected Template Dropdown

@@ -107,6 +107,22 @@ def confirm_description_replacement(descriptions):
     )
 
 
+def confirm_save_all_templates(descriptions):
+    escaped_descriptions = "<br>".join(
+        html.escape(description, quote=False) for description in descriptions
+    )
+    return _ask(
+        "Save All XGen Templates?",
+        "This will <b><i>Save/Overwrite {} Template(s)</i>"
+        "</b>,<br>for the following <b><i>Descriptions</i></b>:<br><br>"
+        "{}<br><br><b><i>Continue?</i></b>".format(
+            len(descriptions), escaped_descriptions
+        ),
+        "Save",
+        "Cancel",
+    )
+
+
 def confirm_template_overwrite(output_path):
     return _ask(
         "Overwrite Template?",
