@@ -63,6 +63,9 @@ class LayerManager:
             # Connect LayerManager methods to LayerWidget Signals so widgets can emit signals to the manager
             self.connect_widget(widget)
 
+            # A template that starts layers on Baked High or Low: hide the other part right away
+            widget.apply_saved_res_visibility()
+
             # Create entry layer with data from VFSLayerData and widget from LayerWidget
             entry = {"data": data, "widget": widget}
             # Insert at position 0 to mimick native Maya layer ordering
@@ -85,6 +88,7 @@ class LayerManager:
         widget.legc_path_changed.connect(self.update_session_cache_legc_path)
         widget.legc_state_changed.connect(self.update_session_cache_legc)
         widget.legc_on_export_changed.connect(self.update_session_cache_legc_on_export)
+        widget.setting_changed.connect(self.update_session_cache_setting)
 
     # ------------ TEMPLATE LAYER ------------
 
@@ -137,6 +141,9 @@ class LayerManager:
             self.update_session_cache_legc_path(data.uuid, data.legc_export_path)
         if "legc_on_export" in applied:
             self.update_session_cache_legc_on_export(data.uuid, data.legc_on_export)
+        for name in ("baked", "res_mode", "include_ucx"):
+            if name in applied:
+                self.update_session_cache_setting(data.uuid, name, getattr(data, name))
 
         if {"visibility", "display_type", "color_rgb"} & set(applied):
             from maya import mel
@@ -487,6 +494,12 @@ class LayerManager:
             _session_cache[uuid] = {}
         _session_cache[uuid]["legc_export_path"] = legc_export_path
 
+    def update_session_cache_setting(self, uuid, name, value):
+        """Baked / Tiled settings (baked, res_mode, include_ucx)."""
+        if uuid not in _session_cache or isinstance(_session_cache[uuid], str):
+            _session_cache[uuid] = {}
+        _session_cache[uuid][name] = value
+
     def _apply_session_cache(self, data):
         """Fill in export_path from session cache if not already set."""
         # Add temporarily to _apply_session_cache at the top
@@ -504,6 +517,9 @@ class LayerManager:
                 data.legc_applied = cached["legc_applied"]
             if "legc_on_export" in cached:
                 data.legc_on_export = cached["legc_on_export"]
+            for name in ("baked", "res_mode", "include_ucx"):
+                if name in cached:
+                    setattr(data, name, cached[name])
                 
     # ------------ SAVE ------------
 
@@ -639,4 +655,4 @@ class LayerManager:
         data.visibility = cmds.getAttr(f"{layer}.visibility")
         data.display_type = cmds.getAttr(f"{layer}.displayType")
 
-        data.color_rgb = self._read_layer_color(layer)
+        data.color_rgb = self._read_layer_color(layer)

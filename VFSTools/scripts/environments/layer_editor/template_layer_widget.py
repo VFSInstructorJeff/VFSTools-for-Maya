@@ -4,7 +4,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMenu, QColorDialog, QFileDialog
 
 from environments.layer_editor.layer_data import VFSLayerData
-from environments.layer_editor.layer_widget import LayerWidget, LAYER_MODES
+from environments.layer_editor.layer_widget import LayerWidget, LAYER_MODES, RES_MODES
 from environments.layer_editor.utils import hex_to_rgb
 from environments.layer_editor.constants import VISIBLE, HIDDEN, TEMPLATE_LAYER_UUID
 
@@ -52,6 +52,9 @@ class TemplateLayerWidget(LayerWidget):
         self.origin_checkbox.setToolTip("Layers start with 'move to origin' enabled")
         self.legc_checkbox.setToolTip("Layers start with 'run RGB Mask on export' enabled.\n"
                                       "Also switches between the regular and the RGBm export folder.")
+        self.mode_tab.setToolTip("Layers start in this mode (click to switch between Tiled and Baked)")
+        self.res_button.setToolTip("Baked layers start on this mode: High / Low / High-Low")
+        self.ucx_checkbox.setToolTip("Baked layers start with 'Include UCX' enabled")
 
     # ------------ REFRESH ------------
 
@@ -70,12 +73,13 @@ class TemplateLayerWidget(LayerWidget):
             self.mode_button.setText(LAYER_MODES[d.display_type])
             self.origin_checkbox.setChecked(d.use_origin)
             self.legc_checkbox.setChecked(d.legc_on_export)
+            self.ucx_checkbox.setChecked(d.include_ucx)
             self.path_edit.setText(d.export_path)
             self.legc_path_edit.setText(d.legc_export_path)
             if d.export_path or d.legc_export_path or d.legc_on_export:
                 self.export_toggle.setChecked(True)
             self.apply_color_styles()
-            self._refresh_path_view()
+            self._refresh_mode_ui()     # Tab, H/L/HL button, and which of RGBm / Include UCX is shown (also refreshes the path view)
         finally:
             self._loading = False
 
@@ -108,6 +112,27 @@ class TemplateLayerWidget(LayerWidget):
         self.data.legc_on_export = checked
         self._refresh_path_view()
         self._emit_value("legc_on_export", checked)
+
+    def set_baked(self, baked):
+        baked = bool(baked)
+        if baked == self.data.baked:
+            return
+        self.data.baked = baked
+        self.data.res_mode = "HL"       # Baked starts on High-Low, Tiled is always High-Low
+        self._refresh_mode_ui()
+        self._emit_value("baked", baked)
+        self._emit_value("res_mode", "HL")
+
+    def cycle_res_mode(self):
+        # No layer to look at here, so it simply cycles H -> L -> HL
+        next_mode = RES_MODES[(RES_MODES.index(self.data.res_mode) + 1) % len(RES_MODES)]
+        self.data.res_mode = next_mode
+        self.res_button.setText(next_mode)
+        self._emit_value("res_mode", next_mode)
+
+    def on_include_ucx_toggled(self, checked):
+        self.data.include_ucx = checked
+        self._emit_value("include_ucx", checked)
 
     def _name_is_editing(self):
         return False    # The name field is always editable, but keeps the flat row look

@@ -4,9 +4,10 @@ from maya import cmds
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QAction
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-                               QMenu, QMessageBox, QFrame)
+                               QMenu, QMessageBox, QFrame, QSizePolicy)
 
 from environments.layer_editor.template_layer_widget import TemplateLayerWidget
+from environments.layer_editor.layer_widget import RES_NAMES
 from environments.layer_editor.utils import rgb_to_hex
 from environments.layer_editor.constants import TEMPLATE_LAYER_LABEL, UNSAVED_CHANGES
 
@@ -20,6 +21,9 @@ OVERRIDE_OPTIONS = [
     ("RGBm Export Path", "legc_export_path", "RGB Mask export folder"),
     ("Move To Origin", "use_origin", "'Move to origin' on export"),
     ("RGB Mask", "legc_on_export", "Run the RGB Mask pass on export"),
+    ("Baked / Tiled", "baked", "Switch every layer to Baked or Tiled (Baked layers start on High-Low)"),
+    ("High / Low", "res_mode", "High / Low / High-Low on Baked layers (a layer with no matching objects falls back to High-Low)"),
+    ("Include UCX", "include_ucx", "'Include UCX' on Baked layers"),
 ]
 
 MODE_NAMES = ["Normal", "Template", "Reference"]
@@ -52,6 +56,9 @@ class TemplatePanel(QWidget):
         super().__init__()
         self.manager = manager
         self.template = manager.template
+
+        # Always exactly as tall as its content: extra window height goes to the layer list, not to this panel
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -172,8 +179,12 @@ class TemplatePanel(QWidget):
             return "Visible" if value else "Hidden"
         if name == "display_type":
             return MODE_NAMES[value]
-        if name in ("use_origin", "legc_on_export"):
+        if name in ("use_origin", "legc_on_export", "include_ucx"):
             return "On" if value else "Off"
+        if name == "baked":
+            return "Baked" if value else "Tiled"
+        if name == "res_mode":
+            return RES_NAMES[value]
         if name == "layer_name":
             return f"{value}_01, {value}_02, ..."
         return value if value else "(empty - clears the path)"

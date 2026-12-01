@@ -91,7 +91,7 @@ class MainWindow(mixin, QWidget):
         self.scroll_area.setWidgetResizable(True)                               # Make container stretch to fill the scroll area width
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)    # No horizontal scrollbar since layers should always
         self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)       # Scrollbar only appears when there's more layers than the window can show
-        self.window_layout.addWidget(self.scroll_area)
+        self.window_layout.addWidget(self.scroll_area, 1)     # Stretch 1: the layer list takes all the extra height when the window is resized
 
         # Export buttons: under the layer list, above the hint/version labels
         self.export_bar = QWidget()
@@ -405,4 +405,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main()

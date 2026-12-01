@@ -25,6 +25,11 @@ class VFSLayerData:
     legc_on_export: bool = False    # Run the RGB Mask (LEGC) pass when this layer is exported (stored, no longer resets after export)
     legc_applied: bool = False      # The RGB Mask pass has already been run on this layer (Undo button visible)
 
+    # Baked / Tiled pipeline. Tiled (baked=False) is the original behavior. Baked adds the High/Low switch and skips RGBm.
+    baked: bool = False
+    res_mode: str = "HL"            # Baked only: "H" (only *_high / *_HIGH), "L" (only *_low / *_LOW) or "HL" (everything). Always "HL" in Tiled.
+    include_ucx: bool = False       # Baked only: also export the UCX meshes that belong to the exported geometry
+
     # ------------ FUNCTIONS ------------
 
     # Write all data to a dictionary to store it neatly
@@ -74,6 +79,9 @@ class LayerTemplate:
         "export_path": "",
         "legc_export_path": "",
         "legc_on_export": False,
+        "baked": False,
+        "res_mode": "HL",
+        "include_ucx": False,
     }
 
     applied: dict = field(default_factory=dict)
