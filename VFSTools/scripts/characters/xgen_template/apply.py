@@ -163,10 +163,13 @@ def _rebuild_modifier_maps(palette, description):
             map_path = xg.getAttr("mapDir", palette, description, module)
             texels_per_unit = xg.getAttr("texelsPerUnit", palette, description, module)
             radius_variance = xg.getAttr("radiusVariance", palette, description, module)
-            cmds.xgmPoints(
-                generatePoints=[float(density), mask],
-                module=module,
-            )
+            if module_type == "ClumpingFXModule" and module == "Clumping1":
+                cmds.xgmPoints(guidePoints=True)
+            else:
+                cmds.xgmPoints(
+                    generatePoints=[float(density), mask],
+                    module=module,
+                )
             cmds.xgmPoints(savePoints=point_path, module=module)
             cmds.xgmClumpMap(
                 progressBar=True,

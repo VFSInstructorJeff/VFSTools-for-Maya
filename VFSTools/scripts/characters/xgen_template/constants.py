@@ -30,6 +30,7 @@ STEP_4 = "xGenToolsStep4"
 STEP_5 = "xGenToolsStep5"
 STEP_LABELS = (STEP_1, STEP_2, STEP_3, STEP_4, STEP_5)
 BUTTON_SAVE_TEMPLATE = "xGenToolsSaveTemplateButton"
+BUTTON_SAVE_ALL_TEMPLATES = "xGenToolsSaveAllTemplatesButton"
 BUTTON_LOAD_TEMPLATE = "xGenToolsLoadButton"
 BUTTON_CLEAN_START = "xGenToolsResetButton"
 FOOTER_HELP = "xGenToolsFooterHelp"
