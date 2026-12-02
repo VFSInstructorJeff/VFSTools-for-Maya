@@ -15,6 +15,7 @@ MENU_GUIDE_GROUP = "xGenToolsGuideGroup"
 MENU_FROM_PREFIX = "xGenToolsFromPrefix"
 MENU_TO_PREFIX = "xGenToolsToPrefix"
 MENU_MATERIAL = "xGenToolsApplyMaterial"
+MENU_GEO_GROUP = "xGenToolsGeoGroup"
 DROPDOWN_MENUS = (
     MENU_TEMPLATE,
     MENU_GENERATION_GROUP,
@@ -22,17 +23,20 @@ DROPDOWN_MENUS = (
     MENU_FROM_PREFIX,
     MENU_TO_PREFIX,
     MENU_MATERIAL,
+    MENU_GEO_GROUP,
 )
 STEP_1 = "xGenToolsStep1"
 STEP_2 = "xGenToolsStep2"
 STEP_3 = "xGenToolsStep3"
 STEP_4 = "xGenToolsStep4"
 STEP_5 = "xGenToolsStep5"
-STEP_LABELS = (STEP_1, STEP_2, STEP_3, STEP_4, STEP_5)
+STEP_6 = "xGenToolsStep6"
+STEP_LABELS = (STEP_1, STEP_2, STEP_3, STEP_4, STEP_5, STEP_6)
 BUTTON_SAVE_TEMPLATE = "xGenToolsSaveTemplateButton"
 BUTTON_SAVE_ALL_TEMPLATES = "xGenToolsSaveAllTemplatesButton"
 BUTTON_LOAD_TEMPLATE = "xGenToolsLoadButton"
 BUTTON_CLEAN_START = "xGenToolsResetButton"
+BUTTON_CONVERT_TO_GEO = "xGenToolsConvertToGeoButton"
 FOOTER_HELP = "xGenToolsFooterHelp"
 FOOTER_TOOLTIPS_TOGGLE = "xGenToolsFooterTooltipsToggle"
 FOOTER_AUTHOR = "xGenToolsFooterAuthor"
@@ -60,6 +64,7 @@ FIELD_COLOR = (0.16, 0.16, 0.16)
 # The top-level Outliner groups the workflow expects: pre-selected in fields 2 and 3 when the scene has them
 GENERATION_GROUP_NAME = "GENERATION_BASES"
 GUIDE_GROUP_NAME = "GUIDE_CURVES"
+GEO_GROUP_NAME = "BAKE_NM_HIGH"
 
 # Templates and scene naming
 TEMPLATE_SUBDIR = os.path.join("xgen", "templates")
@@ -74,6 +79,7 @@ OPTION_VAR_GUIDE_GROUP = "xGenTools_GuideGroup"
 OPTION_VAR_FROM_PREFIX = "xGenTools_FromPrefix"
 OPTION_VAR_TO_PREFIX = "xGenTools_ToPrefix"
 OPTION_VAR_MATERIAL = "xGenTools_Material"
+OPTION_VAR_GEO_GROUP = "xGenTools_GeoGroup"
 OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
 
 # Dropdown labels
