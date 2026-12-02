@@ -21,6 +21,7 @@ from characters.xgen_template.constants import (
     FOOTER_ROW_HEIGHT,
     FOOTER_SIDE_PADDING,
     FOOTER_TEXT_HEIGHT,
+    FOOTER_TOOLTIPS_TOGGLE,
     FOOTER_VERSION,
     LEGACY_WINDOW_NAME,
     MENU_FROM_PREFIX,
@@ -31,6 +32,7 @@ from characters.xgen_template.constants import (
     MENU_TO_PREFIX,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
+    OPTION_VAR_TOOLTIPS_ENABLED,
     ROW_NUMBER_WIDTH,
     SCROLL_LAYOUT_NAME,
     SELECTED_TEMPLATE_LABEL,
@@ -70,8 +72,13 @@ from characters.xgen_template.menus import (
     resolve_template_menu_path,
 )
 from characters.xgen_template.paths import resolve_template_path
-from characters.xgen_template.prefs import write_option_var_string
+from characters.xgen_template.prefs import (
+    read_option_var_bool,
+    write_option_var_bool,
+    write_option_var_string,
+)
 from characters.xgen_template.style import (
+    apply_tooltips_enabled,
     install_dropdown_hover_effects,
     install_fast_tooltips,
     install_step_hover_effects,
@@ -414,7 +421,7 @@ def build_ui():
         ),
         _save_all_templates_from_window,
         pressed_color=(34, 58, 36),
-        hover_color=(76, 148, 79),
+        hover_color=(69, 143, 71),
     )
 
     # Row 1: Selected Template Dropdown
@@ -564,16 +571,17 @@ def build_ui():
     # Footer
     cmds.separator(height=2, style="none")
     cmds.rowLayout(
-        numberOfColumns=5,
+        numberOfColumns=6,
         adjustableColumn=3,
-        columnWidth5=(
+        columnWidth6=(
             FOOTER_SIDE_PADDING,
             18,
-            WINDOW_CONTENT_WIDTH - 55 - 18 - FOOTER_SIDE_PADDING * 2,
+            WINDOW_CONTENT_WIDTH - 55 - 18 - 18 - FOOTER_SIDE_PADDING * 2,
             55,
+            18,
             FOOTER_SIDE_PADDING,
         ),
-        columnAttach5=("both", "both", "both", "both", "both"),
+        columnAttach6=("both", "both", "both", "both", "both", "both"),
         height=FOOTER_ROW_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,
     )
@@ -601,6 +609,16 @@ def build_ui():
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,
     )
+    cmds.iconTextButton(
+        FOOTER_TOOLTIPS_TOGGLE,
+        style="iconOnly",
+        image="aic_warning.png",
+        width=18,
+        height=FOOTER_TEXT_HEIGHT,
+        backgroundColor=CLEAN_START_BODY_BACKGROUND,
+        annotation=_tooltip(195, "Toggles <b><i>ON/OFF</i></b> All <b><i>Tool Tips</i></b>."),
+        command=_toggle_tooltips_from_window,
+    )
     _footer_spacer()
     install_fast_tooltips()
     set_footer_text_color()
@@ -608,6 +626,13 @@ def build_ui():
 
     cmds.setParent("..")
     set_workspace_control_fixed_width()
+
+
+def _toggle_tooltips_from_window(*_):
+    new_state = not read_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, True)
+    write_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, new_state)
+    apply_tooltips_enabled(new_state)
+    show_completion_message("Tooltips: {}.".format("ON" if new_state else "OFF"))
 
 
 def _footer_spacer():
