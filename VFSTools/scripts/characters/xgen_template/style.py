@@ -5,10 +5,12 @@ import maya.cmds as cmds
 from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
     BUTTON_LOAD_TEMPLATE,
+    BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     DROPDOWN_MENUS,
     FOOTER_AUTHOR,
     FOOTER_HELP,
+    FOOTER_TOOLTIPS_TOGGLE,
     FOOTER_VERSION,
     MENU_FROM_PREFIX,
     MENU_GENERATION_GROUP,
@@ -16,6 +18,7 @@ from characters.xgen_template.constants import (
     MENU_MATERIAL,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
+    OPTION_VAR_TOOLTIPS_ENABLED,
     STEP_1,
     STEP_2,
     STEP_3,
@@ -25,6 +28,7 @@ from characters.xgen_template.constants import (
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
 )
+from characters.xgen_template.prefs import read_option_var_bool
 from characters.xgen_template.qt import find_widget, load_qt
 
 # Qt only keeps weak references to event filters, so the filters are held here.
@@ -231,6 +235,28 @@ def install_step_hover_effects():
         _STEP_HOVER_FILTERS.append(hover_filter)
 
 
+def are_tooltips_enabled():
+    return read_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, True)
+
+
+def apply_tooltips_enabled(enabled=None):
+    if enabled is None:
+        enabled = are_tooltips_enabled()
+    qt = load_qt()
+    QtWidgets = qt.QtWidgets
+    if not enabled:
+        QtWidgets.QToolTip.hideText()
+    for tooltip_filter in _FAST_TOOLTIP_FILTERS:
+        if tooltip_filter.always_enabled:
+            tooltip_filter.widget.setToolTip(tooltip_filter.tooltip_html)
+            continue
+        if not enabled:
+            tooltip_filter.timer.stop()
+            tooltip_filter.widget.setToolTip("")
+        else:
+            tooltip_filter.widget.setToolTip(tooltip_filter.tooltip_html)
+
+
 def install_fast_tooltips():
     """Show selected controls' existing section help with a short delay."""
     qt = load_qt()
@@ -243,18 +269,22 @@ def install_fast_tooltips():
             tooltip_html,
             delay_ms=120,
             icon_control=None,
+            always_enabled=False,
             parent=None,
         ):
             super(FastTooltipFilter, self).__init__(parent)
             self.widget = widget
             self.tooltip_html = tooltip_html
             self.icon_control = icon_control
+            self.always_enabled = always_enabled
             self.timer = QtCore.QTimer(self)
             self.timer.setSingleShot(True)
             self.timer.setInterval(delay_ms)
             self.timer.timeout.connect(self._show_tooltip)
 
         def _show_tooltip(self):
+            if not self.always_enabled and not are_tooltips_enabled():
+                return
             if self.widget.underMouse():
                 position = self.widget.mapToGlobal(
                     QtCore.QPoint(0, self.widget.height())
@@ -273,12 +303,14 @@ def install_fast_tooltips():
                     cmds.iconTextButton(
                         self.icon_control, edit=True, image="help_line.png"
                     )
-                self.timer.start()
+                if self.always_enabled or are_tooltips_enabled():
+                    self.timer.start()
             elif event.type() in (
                 QtCore.QEvent.MouseButtonPress,
                 QtCore.QEvent.MouseButtonRelease,
             ):
-                self.timer.start()
+                if self.always_enabled or are_tooltips_enabled():
+                    self.timer.start()
             elif event.type() == QtCore.QEvent.Leave:
                 self.timer.stop()
                 QtWidgets.QToolTip.hideText()
@@ -298,10 +330,15 @@ def install_fast_tooltips():
         (STEP_5, MENU_MATERIAL),
     )
     control_help = [
+        (
+            FOOTER_TOOLTIPS_TOGGLE,
+            cmds.iconTextButton(FOOTER_TOOLTIPS_TOGGLE, query=True, annotation=True),
+        ),
         (FOOTER_HELP, cmds.iconTextButton(FOOTER_HELP, query=True, annotation=True)),
     ]
     for control_name in (
         BUTTON_SAVE_TEMPLATE,
+        BUTTON_SAVE_ALL_TEMPLATES,
         BUTTON_LOAD_TEMPLATE,
         BUTTON_CLEAN_START,
     ):
@@ -318,19 +355,22 @@ def install_fast_tooltips():
         cmds.optionMenu(source_name, edit=True, annotation="")
     cmds.optionMenu(MENU_TO_PREFIX, edit=True, annotation="")
 
+    enabled = are_tooltips_enabled()
     for control_name, tooltip_html in control_help:
         if not tooltip_html:
             continue
         widget = find_widget(control_name)
         if widget is None:
             continue
-        widget.setToolTip(tooltip_html)
+        always_enabled = control_name == FOOTER_TOOLTIPS_TOGGLE
+        widget.setToolTip(tooltip_html if (always_enabled or enabled) else "")
         delay_ms = 0 if control_name in STEP_LABELS else 120
         tooltip_filter = FastTooltipFilter(
             widget,
             tooltip_html,
             delay_ms=delay_ms,
             icon_control=(FOOTER_HELP if control_name == FOOTER_HELP else None),
+            always_enabled=always_enabled,
             parent=widget,
         )
         widget.installEventFilter(tooltip_filter)
