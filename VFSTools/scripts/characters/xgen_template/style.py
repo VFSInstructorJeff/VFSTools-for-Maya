@@ -4,6 +4,7 @@ import maya.cmds as cmds
 
 from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
+    BUTTON_CONVERT_TO_GEO,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
@@ -14,6 +15,7 @@ from characters.xgen_template.constants import (
     FOOTER_VERSION,
     MENU_FROM_PREFIX,
     MENU_GENERATION_GROUP,
+    MENU_GEO_GROUP,
     MENU_GUIDE_GROUP,
     MENU_MATERIAL,
     MENU_TEMPLATE,
@@ -24,6 +26,7 @@ from characters.xgen_template.constants import (
     STEP_3,
     STEP_4,
     STEP_5,
+    STEP_6,
     STEP_LABELS,
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
@@ -205,15 +208,22 @@ def install_step_hover_effects():
     QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
 
     class StepHoverFilter(QtCore.QObject):
-        def __init__(self, widget, original_text, parent=None):
+        def __init__(
+            self,
+            widget,
+            original_text,
+            hover_bg="rgb(51, 49, 77)",
+            hover_border="rgb(33, 31, 59)",
+            parent=None,
+        ):
             super(StepHoverFilter, self).__init__(parent)
             self.widget = widget
             self.original_text = original_text
             self.normal_style = "font-weight: bold;"
             self.hover_style = (
-                "background-color: rgb(51, 49, 77); "
-                "border: 1px solid rgb(33, 31, 59); "
-                "color: white; font-weight: bold;"
+                "background-color: %s; "
+                "border: 1px solid %s; "
+                "color: white; font-weight: bold;" % (hover_bg, hover_border)
             )
             self.widget.setStyleSheet(self.normal_style)
 
@@ -229,7 +239,16 @@ def install_step_hover_effects():
         widget = find_widget(control_name, QtWidgets.QLabel)
         if widget is None:
             continue
-        hover_filter = StepHoverFilter(widget, str(number), widget)
+        if control_name == STEP_6:
+            hover_filter = StepHoverFilter(
+                widget,
+                str(number),
+                hover_bg="rgb(76, 42, 104)",
+                hover_border="rgb(52, 26, 74)",
+                parent=widget,
+            )
+        else:
+            hover_filter = StepHoverFilter(widget, str(number), parent=widget)
         widget.setMouseTracking(True)
         widget.installEventFilter(hover_filter)
         _STEP_HOVER_FILTERS.append(hover_filter)
@@ -328,6 +347,7 @@ def install_fast_tooltips():
         (STEP_3, MENU_GUIDE_GROUP),
         (STEP_4, MENU_FROM_PREFIX),
         (STEP_5, MENU_MATERIAL),
+        (STEP_6, MENU_GEO_GROUP),
     )
     control_help = [
         (
@@ -341,6 +361,7 @@ def install_fast_tooltips():
         BUTTON_SAVE_ALL_TEMPLATES,
         BUTTON_LOAD_TEMPLATE,
         BUTTON_CLEAN_START,
+        BUTTON_CONVERT_TO_GEO,
     ):
         control_help.append(
             (
