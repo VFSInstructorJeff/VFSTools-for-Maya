@@ -399,6 +399,7 @@ def build_ui():
         hover_color=(99, 184, 102),
     )
 
+    cmds.separator(height=3, style="none")
     _action_button(
         BUTTON_SAVE_ALL_TEMPLATES,
         "SAVE ALL TEMPLATES",
