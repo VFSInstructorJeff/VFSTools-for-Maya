@@ -34,24 +34,49 @@ def show_completion_message(message):
     )
 
 
-def _ask(title, text, accept_label, reject_label):
-    """Warning box with two buttons (the reject button is the default). True if the accept button was clicked."""
+def _create_rich_dialog(title, text, icon):
     qt = load_qt()
     QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
 
     dialog = QtWidgets.QMessageBox(main_window())
     dialog.setWindowTitle(title)
 
-    warning_icon = getattr(QtWidgets.QMessageBox, "Warning", None)
-    if warning_icon is None:
-        warning_icon = QtWidgets.QMessageBox.Icon.Warning
-    dialog.setIcon(warning_icon)
+    icon_name = icon.capitalize()
+    message_icon = getattr(QtWidgets.QMessageBox, icon_name, None)
+    if message_icon is None:
+        message_icon = getattr(QtWidgets.QMessageBox.Icon, icon_name)
+    dialog.setIcon(message_icon)
 
     rich_text = getattr(QtCore.Qt, "RichText", None)
     if rich_text is None:
         rich_text = QtCore.Qt.TextFormat.RichText
     dialog.setTextFormat(rich_text)
     dialog.setText(text)
+    return QtWidgets, dialog
+
+
+def _execute_dialog(dialog):
+    execute = getattr(dialog, "exec", None)
+    if execute is None:
+        execute = dialog.exec_
+    return execute()
+
+
+def show_rich_message(title, message, icon="information", button="OK"):
+    QtWidgets, dialog = _create_rich_dialog(title, message, icon)
+
+    accept_role = getattr(QtWidgets.QMessageBox, "AcceptRole", None)
+    if accept_role is None:
+        accept_role = QtWidgets.QMessageBox.ButtonRole.AcceptRole
+    ok_button = dialog.addButton(button, accept_role)
+    dialog.setDefaultButton(ok_button)
+    dialog.setEscapeButton(ok_button)
+    _execute_dialog(dialog)
+
+
+def _ask(title, text, accept_label, reject_label):
+    """Warning box with two buttons (the reject button is the default). True if the accept button was clicked."""
+    QtWidgets, dialog = _create_rich_dialog(title, text, "warning")
 
     accept_role = getattr(QtWidgets.QMessageBox, "AcceptRole", None)
     reject_role = getattr(QtWidgets.QMessageBox, "RejectRole", None)
@@ -63,11 +88,7 @@ def _ask(title, text, accept_label, reject_label):
     reject_button = dialog.addButton(reject_label, reject_role)
     dialog.setDefaultButton(reject_button)
     dialog.setEscapeButton(reject_button)
-
-    execute = getattr(dialog, "exec", None)
-    if execute is None:
-        execute = dialog.exec_
-    execute()
+    _execute_dialog(dialog)
     return dialog.clickedButton() is accept_button
 
 
