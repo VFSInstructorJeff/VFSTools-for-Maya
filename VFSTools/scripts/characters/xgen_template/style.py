@@ -229,7 +229,11 @@ def install_step_hover_effects():
 
         def eventFilter(self, watched, event):
             if event.type() == QtCore.QEvent.Enter:
-                self.widget.setStyleSheet(self.hover_style)
+                self.widget.setStyleSheet(
+                    self.hover_style
+                    if are_tooltips_enabled()
+                    else self.normal_style
+                )
             elif event.type() == QtCore.QEvent.Leave:
                 self.widget.setStyleSheet(self.normal_style)
             return False
@@ -265,9 +269,11 @@ def apply_tooltips_enabled(enabled=None):
     QtWidgets = qt.QtWidgets
     if not enabled:
         QtWidgets.QToolTip.hideText()
+        for hover_filter in _STEP_HOVER_FILTERS:
+            hover_filter.widget.setStyleSheet(hover_filter.normal_style)
     for tooltip_filter in _FAST_TOOLTIP_FILTERS:
-        if tooltip_filter.always_enabled:
-            tooltip_filter.widget.setToolTip(tooltip_filter.tooltip_html)
+        if tooltip_filter.always_enabled or tooltip_filter.icon_control:
+            tooltip_filter.widget.setToolTip("")
             continue
         if not enabled:
             tooltip_filter.timer.stop()
@@ -301,10 +307,10 @@ def install_fast_tooltips():
             self.timer.setInterval(delay_ms)
             self.timer.timeout.connect(self._show_tooltip)
 
-        def _show_tooltip(self):
+        def _show_tooltip(self, require_mouse_inside=True):
             if not self.always_enabled and not are_tooltips_enabled():
                 return
-            if self.widget.underMouse():
+            if not require_mouse_inside or self.widget.underMouse():
                 position = self.widget.mapToGlobal(
                     QtCore.QPoint(0, self.widget.height())
                 )
@@ -323,7 +329,10 @@ def install_fast_tooltips():
                         self.icon_control, edit=True, image="help_line.png"
                     )
                 if self.always_enabled or are_tooltips_enabled():
-                    self.timer.start()
+                    if self.timer.interval() == 0:
+                        self._show_tooltip(require_mouse_inside=False)
+                    else:
+                        self.timer.start()
             elif event.type() in (
                 QtCore.QEvent.MouseButtonPress,
                 QtCore.QEvent.MouseButtonRelease,
@@ -383,9 +392,21 @@ def install_fast_tooltips():
         widget = find_widget(control_name)
         if widget is None:
             continue
-        always_enabled = control_name == FOOTER_TOOLTIPS_TOGGLE
-        widget.setToolTip(tooltip_html if (always_enabled or enabled) else "")
-        delay_ms = 0 if control_name in STEP_LABELS else 120
+        always_enabled = control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE)
+        is_footer_icon = control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE)
+        if is_footer_icon:
+            cmds.iconTextButton(control_name, edit=True, annotation="")
+        widget.setToolTip(
+            ""
+            if is_footer_icon
+            else (tooltip_html if (always_enabled or enabled) else "")
+        )
+        delay_ms = (
+            0
+            if control_name in STEP_LABELS
+            or control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE)
+            else 120
+        )
         tooltip_filter = FastTooltipFilter(
             widget,
             tooltip_html,
