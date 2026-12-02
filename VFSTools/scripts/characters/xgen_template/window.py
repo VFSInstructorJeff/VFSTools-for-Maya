@@ -673,8 +673,8 @@ def build_ui():
         columnWidth6=(
             FOOTER_SIDE_PADDING,
             18,
-            WINDOW_CONTENT_WIDTH - 55 - 18 - 18 - FOOTER_SIDE_PADDING * 2,
-            55,
+            WINDOW_CONTENT_WIDTH - 45 - 18 - 18 - FOOTER_SIDE_PADDING * 2,
+            45,
             18,
             FOOTER_SIDE_PADDING,
         ),
