@@ -6,9 +6,11 @@ import maya.cmds as cmds
 
 from characters.xgen_template.constants import (
     GENERATION_GROUP_NAME,
+    GEO_GROUP_NAME,
     GUIDE_GROUP_NAME,
     MENU_FROM_PREFIX,
     MENU_GENERATION_GROUP,
+    MENU_GEO_GROUP,
     MENU_GUIDE_GROUP,
     MENU_MATERIAL,
     MENU_TEMPLATE,
@@ -16,6 +18,7 @@ from characters.xgen_template.constants import (
     NO_CHANGE_MATERIAL,
     OPTION_VAR_FROM_PREFIX,
     OPTION_VAR_GENERATION_GROUP,
+    OPTION_VAR_GEO_GROUP,
     OPTION_VAR_GUIDE_GROUP,
     OPTION_VAR_MATERIAL,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
@@ -89,6 +92,12 @@ def persist_generation_group_selection(*_):
 def persist_guide_group_selection(*_):
     _persist_menu_selection(
         MENU_GUIDE_GROUP, SELECT_GROUP_LABEL, OPTION_VAR_GUIDE_GROUP
+    )
+
+
+def persist_geo_group_selection(*_):
+    _persist_menu_selection(
+        MENU_GEO_GROUP, SELECT_GROUP_LABEL, OPTION_VAR_GEO_GROUP
     )
 
 
@@ -233,6 +242,28 @@ def refresh_guide_group_menu(*_, group_names=None):
     set_dropdown_placeholder_color(menu_name, SELECT_GROUP_LABEL)
 
 
+def refresh_geo_group_menu(*_, group_names=None):
+    menu_name = MENU_GEO_GROUP
+    if not cmds.optionMenu(menu_name, exists=True):
+        return
+
+    saved_value = read_option_var_string(OPTION_VAR_GEO_GROUP, GEO_GROUP_NAME)
+    _clear_menu(menu_name)
+
+    if group_names is None:
+        group_names = scene_group_names()
+    menu_values = _populate_menu_or_fallback(menu_name, group_names, SELECT_GROUP_LABEL)
+
+    selected_value = saved_value if saved_value in group_names else menu_values[0]
+    cmds.optionMenu(
+        menu_name,
+        edit=True,
+        value=selected_value,
+        enable=bool(group_names),
+    )
+    set_dropdown_placeholder_color(menu_name, SELECT_GROUP_LABEL)
+
+
 def refresh_material_menu(*_):
     menu_name = MENU_MATERIAL
     if not cmds.optionMenu(menu_name, exists=True):
@@ -264,6 +295,7 @@ def refresh_scene_dropdowns(*_):
     group_names = scene_group_names()
     refresh_generation_group_menu(group_names=group_names)
     refresh_guide_group_menu(group_names=group_names)
+    refresh_geo_group_menu(group_names=group_names)
     refresh_material_menu()
 
 
