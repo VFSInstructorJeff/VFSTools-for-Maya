@@ -34,6 +34,7 @@ BUTTON_SAVE_ALL_TEMPLATES = "xGenToolsSaveAllTemplatesButton"
 BUTTON_LOAD_TEMPLATE = "xGenToolsLoadButton"
 BUTTON_CLEAN_START = "xGenToolsResetButton"
 FOOTER_HELP = "xGenToolsFooterHelp"
+FOOTER_TOOLTIPS_TOGGLE = "xGenToolsFooterTooltipsToggle"
 FOOTER_AUTHOR = "xGenToolsFooterAuthor"
 FOOTER_VERSION = "xGenToolsFooterVersion"
 
@@ -73,6 +74,7 @@ OPTION_VAR_GUIDE_GROUP = "xGenTools_GuideGroup"
 OPTION_VAR_FROM_PREFIX = "xGenTools_FromPrefix"
 OPTION_VAR_TO_PREFIX = "xGenTools_ToPrefix"
 OPTION_VAR_MATERIAL = "xGenTools_Material"
+OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
 
 # Dropdown labels
 NO_CHANGE_MATERIAL = "No change"
