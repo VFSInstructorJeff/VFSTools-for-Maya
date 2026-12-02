@@ -13,12 +13,15 @@ initializes destination layers as needed and clears existing destination layers
 before transfer, keeping the Maya "Keep existing layers" option off.
 """
 
+import html
 import json
 import os
 import re
 
 import maya.cmds as cmds
 import maya.api.OpenMaya as om
+
+from characters.xgen_template.dialogs import show_rich_message
 
 
 WINDOW = "VFSBatchWeightsWorkspaceControl"
@@ -577,12 +580,28 @@ def _show_result(title, successful, errors):
                        defaultButton="OK")
 
 
+def _show_export_completion(filenames):
+    count = len(filenames)
+    noun = "File" if count == 1 else "Files"
+    message = "<b><i>Exported {} {}</i></b>:".format(count, noun)
+    if filenames:
+        message += "<br><br>" + "<br>".join(
+            html.escape(filename, quote=False) for filename in filenames
+        )
+    message += "<br><br><b><i>Continue?</i></b>"
+    show_rich_message("Export Weights", message)
+
+
 def _run_export(*_):
     directory = _folder_value()
     _save_folder(directory)
     try:
         paths, errors = export_all(directory)
-        _show_result("Export Weights", paths, errors)
+        filenames = [os.path.basename(path) for path in paths]
+        if errors:
+            _show_result("Export Weights", filenames, errors)
+        else:
+            _show_export_completion(filenames)
     except Exception as exc:
         cmds.confirmDialog(title="Export Weights", message=str(exc), button=["OK"])
 
