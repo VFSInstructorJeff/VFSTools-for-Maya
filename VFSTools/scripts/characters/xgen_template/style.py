@@ -239,16 +239,7 @@ def install_step_hover_effects():
         widget = find_widget(control_name, QtWidgets.QLabel)
         if widget is None:
             continue
-        if control_name == STEP_6:
-            hover_filter = StepHoverFilter(
-                widget,
-                str(number),
-                hover_bg="rgb(76, 42, 104)",
-                hover_border="rgb(52, 26, 74)",
-                parent=widget,
-            )
-        else:
-            hover_filter = StepHoverFilter(widget, str(number), parent=widget)
+        hover_filter = StepHoverFilter(widget, str(number), parent=widget)
         widget.setMouseTracking(True)
         widget.installEventFilter(hover_filter)
         _STEP_HOVER_FILTERS.append(hover_filter)

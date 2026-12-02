@@ -573,8 +573,6 @@ def build_ui():
     )
     cmds.setParent("..")
     refresh_material_menu()
-    install_dropdown_hover_effects()
-    install_step_hover_effects()
     cmds.scriptJob(
         event=("SceneOpened", refresh_scene_dropdowns),
         parent=WORKSPACE_CONTROL_NAME,
@@ -648,6 +646,8 @@ def build_ui():
     )
     cmds.setParent("..")
     refresh_geo_group_menu()
+    install_dropdown_hover_effects()
+    install_step_hover_effects()
 
     cmds.separator(height=3, style="none")
     _action_button(
