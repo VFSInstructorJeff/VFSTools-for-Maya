@@ -5,8 +5,8 @@ after its Outliner transform (for example, ``Body_low_weights.json``). It can
 also match files such as ``Megaman_BodyWeights.json`` to ``Body_low``. Open it
 in Maya with:
 
-    from rigging import batch_import_export_weights
-    batch_import_export_weights.show()
+    from rigging import import_export_weights
+    import_export_weights.show()
 
 Import uses ngSkinTools2 to preserve the layer stack and map influences. It
 initializes destination layers as needed and clears existing destination layers
@@ -29,6 +29,11 @@ MAPPING_MENU = "VFSBatchWeightsMapping"
 IMPORT_BUTTON = "VFSBatchWeightsImportButton"
 EXPORT_BUTTON = "VFSBatchWeightsExportButton"
 FOLDER_OPTION_VAR = "VFSBatchWeightsFolder"
+TOOLTIPS_OPTION_VAR = "VFSBatchWeightsTooltipsEnabled"
+FOOTER_HELP = "batchWeightsFooterHelp"
+FOOTER_AUTHOR = "batchWeightsFooterAuthor"
+FOOTER_VERSION = "batchWeightsFooterVersion"
+FOOTER_TOOLTIPS_TOGGLE = "batchWeightsFooterTooltipsToggle"
 MAPPING_MODES = (
     "By Vertex ID",
     "Closest Point On Surface",
@@ -45,6 +50,8 @@ FOOTER_SIDE_PADDING = 2
 FOOTER_BODY_BACKGROUND = (0.30, 0.30, 0.30)
 FILE_SUFFIX = "_weights.json"
 FORMAT_VERSION = 1
+_FOOTER_TOOLTIP_FILTERS = []
+_FOLDER_TOOLTIP_FILTER = None
 
 
 def _short_name(node):
@@ -488,6 +495,17 @@ def _saved_folder():
     return ""
 
 
+def _tooltips_enabled():
+    if not cmds.optionVar(exists=TOOLTIPS_OPTION_VAR):
+        return True
+    return bool(cmds.optionVar(query=TOOLTIPS_OPTION_VAR))
+
+
+def _update_folder_tooltip(tooltip):
+    if _FOLDER_TOOLTIP_FILTER is not None:
+        _FOLDER_TOOLTIP_FILTER.tooltip_html = tooltip or ""
+
+
 def _format_display_folder(path):
     path = (path or "").strip().rstrip("/\\")
     if not path:
@@ -510,8 +528,9 @@ def _folder_browse(*_):
             FOLDER_FIELD,
             edit=True,
             text=_format_display_folder(full_path),
-            annotation=full_path,
+            annotation="",
         )
+        _update_folder_tooltip(full_path)
 
 
 def _save_folder(folder):
@@ -532,8 +551,9 @@ def _folder_value():
             FOLDER_FIELD,
             edit=True,
             text=_format_display_folder(text),
-            annotation=text,
+            annotation="",
         )
+        _update_folder_tooltip(text)
         return text
     return saved
 
@@ -645,11 +665,20 @@ def _install_dropdown_hover_effects():
         _DROPDOWN_HOVER_FILTERS.append(hover_filter)
 
 
-_HELP_HOVER_FILTERS = []
+def _toggle_tooltips_from_window(*_):
+    enabled = not _tooltips_enabled()
+    cmds.optionVar(intValue=(TOOLTIPS_OPTION_VAR, int(enabled)))
+    if not enabled:
+        try:
+            from PySide6 import QtWidgets
+        except ImportError:
+            from PySide2 import QtWidgets
+        QtWidgets.QToolTip.hideText()
 
 
-def _install_help_hover_effect():
-    """Switch help icon to help_line.png on hover (matching X-Gen Template Tool)."""
+def _install_footer_tooltips():
+    global _FOLDER_TOOLTIP_FILTER
+
     import maya.OpenMayaUI as omui
 
     try:
@@ -663,28 +692,77 @@ def _install_help_hover_effect():
 
         wrap_instance = shiboken2.wrapInstance
 
-    class HelpIconHoverFilter(QtCore.QObject):
-        def __init__(self, widget, control_name, parent=None):
-            super(HelpIconHoverFilter, self).__init__(parent or widget)
+    class FooterTooltipFilter(QtCore.QObject):
+        def __init__(self, widget, tooltip_html, always_enabled, icon_control=None):
+            super(FooterTooltipFilter, self).__init__(widget)
             self.widget = widget
-            self.control_name = control_name
+            self.tooltip_html = tooltip_html
+            self.always_enabled = always_enabled
+            self.icon_control = icon_control
 
         def eventFilter(self, watched, event):
-            if event.type() == QtCore.QEvent.Enter:
-                if cmds.iconTextButton(self.control_name, exists=True):
-                    cmds.iconTextButton(self.control_name, edit=True, image="help_line.png")
-            elif event.type() == QtCore.QEvent.Leave:
-                if cmds.iconTextButton(self.control_name, exists=True):
-                    cmds.iconTextButton(self.control_name, edit=True, image="help.png")
+            event_type = event.type()
+            if event_type == QtCore.QEvent.Enter:
+                if self.icon_control and cmds.iconTextButton(self.icon_control, exists=True):
+                    cmds.iconTextButton(self.icon_control, edit=True, image="help_line.png")
+                if self.tooltip_html and (self.always_enabled or _tooltips_enabled()):
+                    position = self.widget.mapToGlobal(
+                        QtCore.QPoint(0, self.widget.height())
+                    )
+                    QtWidgets.QToolTip.showText(
+                        position,
+                        self.tooltip_html,
+                        self.widget,
+                        QtCore.QRect(),
+                        2147483647,
+                    )
+            elif event_type == QtCore.QEvent.Leave:
+                QtWidgets.QToolTip.hideText()
+                if self.icon_control and cmds.iconTextButton(self.icon_control, exists=True):
+                    cmds.iconTextButton(self.icon_control, edit=True, image="help.png")
+            elif event_type == QtCore.QEvent.ToolTip:
+                return True
             return False
 
-    _HELP_HOVER_FILTERS[:] = []
-    pointer = omui.MQtUtil.findControl("batchWeightsFooterHelp")
-    if pointer:
+    def install_filter(control_name, tooltip_html, always_enabled, icon_control=None):
+        pointer = omui.MQtUtil.findControl(control_name)
+        if not pointer:
+            raise RuntimeError("Unable to find Maya control: %s" % control_name)
         widget = wrap_instance(int(pointer), QtWidgets.QWidget)
-        hover_filter = HelpIconHoverFilter(widget, "batchWeightsFooterHelp", parent=widget)
-        widget.installEventFilter(hover_filter)
-        _HELP_HOVER_FILTERS.append(hover_filter)
+        widget.setToolTip("")
+        tooltip_filter = FooterTooltipFilter(
+            widget,
+            tooltip_html,
+            always_enabled,
+            icon_control=icon_control,
+        )
+        widget.installEventFilter(tooltip_filter)
+        _FOOTER_TOOLTIP_FILTERS.append(tooltip_filter)
+        return tooltip_filter
+
+    _FOOTER_TOOLTIP_FILTERS[:] = []
+    for control_name, icon_control in (
+        (FOOTER_HELP, FOOTER_HELP),
+        (FOOTER_TOOLTIPS_TOGGLE, None),
+    ):
+        tooltip_html = (
+            cmds.iconTextButton(control_name, query=True, annotation=True) or ""
+        )
+        cmds.iconTextButton(control_name, edit=True, annotation="")
+        install_filter(
+            control_name,
+            tooltip_html,
+            always_enabled=True,
+            icon_control=icon_control,
+        )
+
+    folder_tooltip = cmds.textField(FOLDER_FIELD, query=True, annotation=True) or ""
+    cmds.textField(FOLDER_FIELD, edit=True, annotation="")
+    _FOLDER_TOOLTIP_FILTER = install_filter(
+        FOLDER_FIELD,
+        folder_tooltip,
+        always_enabled=False,
+    )
 
 
 _ACTION_BUTTON_FILTERS = []
@@ -1021,16 +1099,20 @@ def build_ui():
     # Footer
     cmds.separator(height=2, style="none")
     cmds.rowLayout(
-        numberOfColumns=5,
+        numberOfColumns=6,
         adjustableColumn=3,
-        columnWidth5=(
+        columnWidth6=(
             FOOTER_SIDE_PADDING,
             18,
-            max(20, WINDOW_CONTENT_WIDTH - 36 - 18 - FOOTER_SIDE_PADDING * 2),
-            36,
+            max(
+                20,
+                WINDOW_CONTENT_WIDTH - 45 - 18 - 18 - FOOTER_SIDE_PADDING * 2,
+            ),
+            45,
+            18,
             FOOTER_SIDE_PADDING,
         ),
-        columnAttach5=("both", "both", "both", "both", "both"),
+        columnAttach6=("both", "both", "both", "both", "both", "both"),
         height=FOOTER_ROW_HEIGHT,
         backgroundColor=FOOTER_BODY_BACKGROUND,
     )
@@ -1041,7 +1123,7 @@ def build_ui():
         backgroundColor=FOOTER_BODY_BACKGROUND,
     )
     cmds.iconTextButton(
-        "batchWeightsFooterHelp",
+        FOOTER_HELP,
         style="iconOnly",
         image="help.png",
         width=18,
@@ -1072,18 +1154,37 @@ def build_ui():
         ),
     )
     cmds.text(
-        "batchWeightsFooterAuthor",
+        FOOTER_AUTHOR,
         label="InstructorJeff",
         align="left",
+        width=73,
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=FOOTER_BODY_BACKGROUND,
     )
     cmds.text(
-        "batchWeightsFooterVersion",
+        FOOTER_VERSION,
         label="V1.00",
         align="right",
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=FOOTER_BODY_BACKGROUND,
+    )
+    cmds.iconTextButton(
+        FOOTER_TOOLTIPS_TOGGLE,
+        style="iconOnly",
+        image="aic_warning.png",
+        width=18,
+        height=FOOTER_TEXT_HEIGHT,
+        backgroundColor=FOOTER_BODY_BACKGROUND,
+        annotation=(
+            "<span style='color: #ffffff;'>"
+            "<table cellspacing='0' cellpadding='3' border='0' width='195' "
+            "bgcolor='#3b3b3b'>"
+            "<tr><td align='left'><b><i>Toggle Tooltips</i></b></td></tr>"
+            "<tr><td>Click to turn optional tooltips on or off. "
+            "Usage Help remains available.</td></tr>"
+            "</table></span>"
+        ),
+        command=_toggle_tooltips_from_window,
     )
     cmds.text(
         label="",
@@ -1094,7 +1195,7 @@ def build_ui():
     cmds.setParent("..")
 
     _set_footer_text_color()
-    _install_help_hover_effect()
+    _install_footer_tooltips()
     cmds.setParent("..")
     _set_workspace_control_fixed_width()
     return WINDOW
