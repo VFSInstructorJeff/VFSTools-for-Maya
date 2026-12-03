@@ -32,8 +32,9 @@ TAB_WIDTH = 16
 COLLAPSED_HEIGHT = 30
 EXPANDED_HEIGHT = 60
 
-# Persistent mat named and renamed for LEGC exports
-LEGC_SHARED_MATERIAL = "M_LEGC_shared"
+# Persistent mat named and renamed for RGBm exports
+RGBM_SHARED_MATERIAL = "M_RGBm_shared"
+OLD_SHARED_MATERIAL = "M_LEGC_shared"      # Name used before the rename; scenes that still have it get it renamed (see _get_or_create_legc_material)
 
 # ------------ BAKED / TILED TAB ------------
 # A small lateral tab on the far left of the row. The text is drawn sideways (QPushButton can't rotate its own text).
@@ -237,12 +238,12 @@ class LayerWidget(QWidget):
         self.ucx_checkbox.setToolTip("Also export the UCX collision meshes that belong to the exported geometry")
         self.ucx_checkbox.setVisible(False)
 
-        self.legc_undo_label = QLabel("LEGC")
+        self.legc_undo_label = QLabel("RGBm")
         self.legc_undo_label.setVisible(False)
 
         self.legc_undo_button = QPushButton(QIcon(UNDO), "")
         self.legc_undo_button.setFixedWidth(20)
-        self.legc_undo_button.setToolTip("Undo LEGC")
+        self.legc_undo_button.setToolTip("Undo RGBm")
         self.legc_undo_button.setVisible(False)
         
         self.bottom_layout.addWidget(self.path_button)
@@ -378,7 +379,7 @@ class LayerWidget(QWidget):
         self.export_toggle.setIcon(QIcon(CONFIG_DROPDOWN))
         self.setFixedHeight(EXPANDED_HEIGHT if checked else COLLAPSED_HEIGHT)
 
-    # ------------ LEGC TOGGLE ------------
+    # ------------ RGBm TOGGLE ------------
 
     def on_legc_toggled(self, checked):
         # The checkbox is a stored per-layer setting: "run RGB Mask on export"
@@ -420,8 +421,8 @@ class LayerWidget(QWidget):
 
     def _refresh_mode_ui(self):
         """Show the controls that belong to the current mode.
-            Tiled: exactly the original row (RGBm checkbox, or the LEGC undo button once RGBm was applied).
-            Baked: the H/L/HL button, and the Include UCX checkbox instead of the RGBm checkbox / LEGC undo button.
+            Tiled: exactly the original row (RGBm checkbox, or the RGBm undo button once RGBm was applied).
+            Baked: the H/L/HL button, and the Include UCX checkbox instead of the RGBm checkbox / RGBm undo button.
                    (legc_applied is kept, so the undo button comes back when the layer goes back to Tiled.)"""
         baked = self.data.baked
         legc_undo_visible = self.data.legc_applied and not baked
@@ -761,7 +762,7 @@ class LayerWidget(QWidget):
 
         path = QFileDialog.getExistingDirectory(
             self,
-            "Select LEGC Export Folder" if is_legc else "Select Export Folder",
+            "Select RGBm Export Folder" if is_legc else "Select Export Folder",
             current_path or ""
         )
         if path:
@@ -819,8 +820,8 @@ class LayerWidget(QWidget):
                     valid_transform_short.add(parent[0].split("|")[-1])
             except ValueError as value_error_msg:
                 self._warn(
-                    "LEGC Material Saving Failed",
-                    f"Something went wrong with the LEGC Material Saving procedure.\n\n{value_error_msg}\n\nTry deleting history on the affected mesh."
+                    "RGBm Material Saving Failed",
+                    f"Something went wrong with the RGBm Material Saving procedure.\n\n{value_error_msg}\n\nTry deleting history on the affected mesh."
                 )
 
         # Get all SGs connected to valid shapes, deduplicated
@@ -864,24 +865,30 @@ class LayerWidget(QWidget):
         # Force viewport refresh to clear any stale shading group visualization
         cmds.refresh(force=True)
 
-    # ------------ LEGC ------------
+    # ------------ RGBm ------------
 
     def _get_or_create_legc_material(self):
         """
-        Return the shared LEGC material, or creating the M and the SG the first time it's needed.
+        Return the shared RGBm material, or creating the M and the SG the first time it's needed.
         """
 
-        if cmds.objExists(LEGC_SHARED_MATERIAL):
-            return LEGC_SHARED_MATERIAL
+        # Scenes that already ran RGBm still have the material under its old name: rename it (and its shading group) instead of leaving it behind
+        if not cmds.objExists(RGBM_SHARED_MATERIAL) and cmds.objExists(OLD_SHARED_MATERIAL):
+            cmds.rename(OLD_SHARED_MATERIAL, RGBM_SHARED_MATERIAL)
+            if cmds.objExists(f"{OLD_SHARED_MATERIAL}SG"):
+                cmds.rename(f"{OLD_SHARED_MATERIAL}SG", f"{RGBM_SHARED_MATERIAL}SG")
 
-        material = cmds.shadingNode("standardSurface", asShader=True, name=LEGC_SHARED_MATERIAL)
+        if cmds.objExists(RGBM_SHARED_MATERIAL):
+            return RGBM_SHARED_MATERIAL
+
+        material = cmds.shadingNode("standardSurface", asShader=True, name=RGBM_SHARED_MATERIAL)
         shading_group = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=f"{material}SG")
         cmds.connectAttr(f"{material}.outColor", f"{shading_group}.surfaceShader", force=True)
         return material
 
     
     def _run_legc(self, members):
-        """Run LEGC: duplicate map1 as uvSet1, layout all shells together,
+        """Run RGBm: duplicate map1 as uvSet1, layout all shells together,
         freeze transforms, delete history, then assign standardSurface1."""
 
         # ---- LAYOUT SETTINGS (adjust here if needed) ----
@@ -914,7 +921,7 @@ class LayerWidget(QWidget):
                 continue
 
             # Get shape nodes from this transform
-            # noIntermediate excludes orig/intermediate shapes (e.g. history left behind by a previous LEGC + Undo LEGC pass)
+            # noIntermediate excludes orig/intermediate shapes (e.g. history left behind by a previous RGBm + Undo RGBm pass)
             shapes = cmds.listRelatives(transform, shapes=True, fullPath=True, type="mesh", noIntermediate=True) or []
 
             for shape in shapes:
@@ -929,7 +936,7 @@ class LayerWidget(QWidget):
                 first_uvset = existing_uvsets[0]
 
                 # We're creating a new UV set instead of duplicating the existing map1 to avoid a Maya bug
-                # Where reordering the UV sets overrides them, undoing the layout of the LEGC UV set
+                # Where reordering the UV sets overrides them, undoing the layout of the RGBm UV set
                 try:
                     # Create new empty UV set called uvSet1
                     cmds.select(shape)
@@ -946,23 +953,23 @@ class LayerWidget(QWidget):
                     # If there's an error, it prob means there's history still holding onto a "uvSet1" name
                     # Skip it and keep going
                     failed.append(short_name)
-                    print(f"LEGC UV setup failed on '{short_name}': {runtime_error_msg}")
+                    print(f"RGBm UV setup failed on '{short_name}': {runtime_error_msg}")
                     continue
 
                 valid_shapes.append(shape)
 
         if skipped:
             self._warn(
-                "LEGC Skipped",
+                "RGBm Skipped",
                 "The following meshes already have a uvSet1 and were skipped:\n\n" +
                 "\n".join(skipped)
             )
 
         if failed:
             self._warn(
-                "LEGC UV Setup Failed",
+                "RGBm UV Setup Failed",
                 "The following meshes failed to set up uvSet1 and were skipped. "
-                "Try deleting history on these meshes and running LEGC again:\n\n" + "\n".join(failed)
+                "Try deleting history on these meshes and running RGBm again:\n\n" + "\n".join(failed)
             )
 
         if not valid_shapes:
@@ -983,8 +990,8 @@ class LayerWidget(QWidget):
                             )
         except RuntimeError as runtime_error_msg:
             self._warn(
-                "LEGC Layout Failed",
-                f"Something went wrong with the LEGC Layout procedure.\n\n{runtime_error_msg}"
+                "RGBm Layout Failed",
+                f"Something went wrong with the RGBm Layout procedure.\n\n{runtime_error_msg}"
             )
 
         # Get transforms from valid shapes
@@ -1008,7 +1015,7 @@ class LayerWidget(QWidget):
         # Capture per-face shading group assignments before material assignment
         original_shading_groups = self._capture_shading_groups(valid_shapes)
 
-        # Assign shared LEGC mat to all valid meshes
+        # Assign shared RGBm mat to all valid meshes
         legc_material = self._get_or_create_legc_material()
         cmds.select(valid_transforms)
         cmds.hyperShade(assign=legc_material)
@@ -1022,7 +1029,7 @@ class LayerWidget(QWidget):
     def undo_legc(self):
         confirm = QMessageBox.question(
             self,
-            "Undo LEGC",
+            "Undo RGBm",
             "This will delete uvSet1 from all valid meshes in this layer. Are you sure?",
             QMessageBox.Yes | QMessageBox.No
         )
@@ -1031,7 +1038,7 @@ class LayerWidget(QWidget):
 
         members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
         if not members:
-            QMessageBox.warning(self, "Undo LEGC", "No objects found in this layer.")
+            QMessageBox.warning(self, "Undo RGBm", "No objects found in this layer.")
             return
 
         # Get all transforms
@@ -1066,15 +1073,15 @@ class LayerWidget(QWidget):
                     # Delete uvSet1
                     cmds.polyUVSet(shape, delete=True, uvSet="uvSet1")
                     # polyUVSet -delete leaves intermediate "orig" shape that still references uvSet1
-                    # This leaves some history that might give artists issues if they undo and redo LEGC
+                    # This leaves some history that might give artists issues if they undo and redo RGBm
                     # We clear history to avoid any issues
                     cmds.delete(transform, constructionHistory=True)
 
                     processed.append(short_name)
 
                 except RuntimeError as e:
-                    QMessageBox.warning(self, "Undo LEGC Failed",
-                        f"Could not undo LEGC on {short_name}:\n\n{e}")
+                    QMessageBox.warning(self, "Undo RGBm Failed",
+                        f"Could not undo RGBm on {short_name}:\n\n{e}")
 
         # Swap button back to checkbox
         self.legc_undo_button.setVisible(False)
@@ -1092,7 +1099,7 @@ class LayerWidget(QWidget):
             msg_parts.append(f"No uvSet1 found on: {', '.join(skipped)}")
 
         cmds.inViewMessage(
-            amg="LEGC <hl>undone</hl> successfully.",
+            amg="RGBm <hl>undone</hl> successfully.",
             pos="topCenter",
             fade=True
         )
@@ -1198,12 +1205,12 @@ class LayerWidget(QWidget):
         if not Path(self.data.export_path).exists():
             return self._fail("Export Failed", f"Export path does not exist:\n{self.data.export_path}")
 
-        # LEGC path validation
+        # RGBm path validation
         if run_legc:
             if not legc_folder:
-                return self._fail("Export Failed", "No LEGC export path set for this layer.")
+                return self._fail("Export Failed", "No RGBm export path set for this layer.")
             if not Path(legc_folder).exists():
-                return self._fail("Export Failed", f"LEGC export path does not exist:\n{legc_folder}")
+                return self._fail("Export Failed", f"RGBm export path does not exist:\n{legc_folder}")
 
         members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
         members = [obj for obj in members if cmds.nodeType(obj) == "transform"]
@@ -1229,10 +1236,10 @@ class LayerWidget(QWidget):
                 legc_result = self._run_legc(members)
                 
                 if legc_result is None:
-                    # LEGC layout failed, abort the export entirely, don't write any FBX or mark LEGC as successful
-                    return self._fail("Export Aborted", "LEGC layout failed, so no files were exported.")
+                    # RGBm layout failed, abort the export entirely, don't write any FBX or mark RGBm as successful
+                    return self._fail("Export Aborted", "RGBm layout failed, so no files were exported.")
                 
-                # Run LEGC and capture state for restoration
+                # Run RGBm and capture state for restoration
                 legc_ran = True
                 self.data.legc_applied = True
                 self.legc_state_changed.emit(self.data.uuid, True)
@@ -1240,7 +1247,7 @@ class LayerWidget(QWidget):
                 valid_transforms = legc_result.get("valid_transforms", [])
                 original_shading_groups = legc_result.get("original_shading_groups", {})
 
-                # LEGC export
+                # RGBm export
                 legc_export_members = [
                     obj for obj in members
                     if not obj.split("|")[-1].startswith("UCX_")
@@ -1248,19 +1255,19 @@ class LayerWidget(QWidget):
                 if not legc_export_members:
                     return self._fail(
                         "Export Failed",
-                        f"No non-UCX objects found in layer {self.data.maya_layer_name} for LEGC export."
+                        f"No non-UCX objects found in layer {self.data.maya_layer_name} for RGBm export."
                     )
 
-                # Rename shared LEGC mat to M_<LayerName> for the LEGC export
+                # Rename shared RGBm mat to M_<LayerName> for the RGBm export
                 target_material_name = f"M_{self.data.maya_layer_name}"
                 exported_material_name = None
-                if cmds.objExists(LEGC_SHARED_MATERIAL):
-                    exported_material_name = cmds.rename(LEGC_SHARED_MATERIAL, target_material_name)
+                if cmds.objExists(RGBM_SHARED_MATERIAL):
+                    exported_material_name = cmds.rename(RGBM_SHARED_MATERIAL, target_material_name)
                     if exported_material_name != target_material_name:
                         print(
-                            f"Warning: '{LEGC_SHARED_MATERIAL}' could not be renamed to "
+                            f"Warning: '{RGBM_SHARED_MATERIAL}' could not be renamed to "
                             f"'{target_material_name}' (name already in use elsewhere in the "
-                            f"scene). Exported LEGC material will be named '{exported_material_name}' instead." # warns if Maya had to alter the name
+                            f"scene). Exported RGBm material will be named '{exported_material_name}' instead." # warns if Maya had to alter the name
                         )  
 
                 try:
@@ -1288,7 +1295,7 @@ class LayerWidget(QWidget):
                         detached_ucx[new_path] = (original_parent, original_short_name)
 
 
-                    legc_export_path = f"{legc_folder}/{self.data.maya_layer_name}_LEGC.fbx"
+                    legc_export_path = f"{legc_folder}/{self.data.maya_layer_name}_RGBm.fbx"
                     try:
                         cmds.select(legc_export_members)
                         cmds.file(legc_export_path, force=True, options="v=0;smoothingGroups=1", type="FBX export", exportSelected=True)
@@ -1304,7 +1311,7 @@ class LayerWidget(QWidget):
                 finally:
                     # Rename the material back to standardSurface1 so it stays shared/reusable
                     if exported_material_name and cmds.objExists(exported_material_name):
-                        cmds.rename(exported_material_name, LEGC_SHARED_MATERIAL)
+                        cmds.rename(exported_material_name, RGBM_SHARED_MATERIAL)
 
                 # Restore original materials
                 self._restore_shading_groups(original_shading_groups)
@@ -1341,7 +1348,7 @@ class LayerWidget(QWidget):
 
             if self._report is None:    # Batch exports show one summary at the end instead
                 if legc_ran:
-                    cmds.inViewMessage(amg="LEGC and Regular FBX files exported <hl>successfully</hl>.", pos='topCenter', fade=True)
+                    cmds.inViewMessage(amg="RGBm and Regular FBX files exported <hl>successfully</hl>.", pos='topCenter', fade=True)
                 elif len(exported_names) == 1:
                     cmds.inViewMessage(amg=f"{exported_names[0]} FBX file exported <hl>successfully</hl>.", pos='topCenter', fade=True)
                 else:

@@ -22,7 +22,7 @@ class VFSLayerData:
     use_origin: bool = False
     export_path: str = ""
     legc_export_path: str = ""
-    legc_on_export: bool = False    # Run the RGB Mask (LEGC) pass when this layer is exported (stored, no longer resets after export)
+    legc_on_export: bool = False    # Run the RGB Mask (RGBm) pass when this layer is exported (stored, no longer resets after export)
     legc_applied: bool = False      # The RGB Mask pass has already been run on this layer (Undo button visible)
 
     # Baked / Tiled pipeline. Tiled (baked=False) is the original behavior. Baked adds the High/Low switch and skips RGBm.
