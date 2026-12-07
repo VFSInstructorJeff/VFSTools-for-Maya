@@ -16,7 +16,7 @@ from environments.layer_editor.constants import HIDDEN, VISIBLE    # Import icon
 # Putting this dict at module level so the information is saved even if the tool is closed
 # The info only exists during the Maya session, if Maya is closed without saving it will be erased
 _session_cache = {}  #  uuid (key) -> export_path (value)
-_legc_session_cache = {}
+_rgbm_session_cache = {}
 
 # ------------ LAYER MANAGER CLASS ------------
 
@@ -85,9 +85,10 @@ class LayerManager:
         """Connect a LayerWidget's signals to the manager (selection + session cache)."""
         widget.selected.connect(self.on_layer_selected)
         widget.path_changed.connect(self.update_session_cache)
-        widget.legc_path_changed.connect(self.update_session_cache_legc_path)
-        widget.legc_state_changed.connect(self.update_session_cache_legc)
-        widget.legc_on_export_changed.connect(self.update_session_cache_legc_on_export)
+        widget.rgbm_path_changed.connect(self.update_session_cache_rgbm_path)
+        widget.baking_path_changed.connect(self.update_session_cache_baking_path)
+        widget.rgbm_state_changed.connect(self.update_session_cache_rgbm)
+        widget.rgbm_on_export_changed.connect(self.update_session_cache_rgbm_on_export)
         widget.setting_changed.connect(self.update_session_cache_setting)
 
     # ------------ TEMPLATE LAYER ------------
@@ -137,11 +138,13 @@ class LayerManager:
         # Keep the session cache in step so these survive closing/reopening the tool unsaved
         if "export_path" in applied:
             self.update_session_cache(data.uuid, data.export_path)
-        if "legc_export_path" in applied:
-            self.update_session_cache_legc_path(data.uuid, data.legc_export_path)
-        if "legc_on_export" in applied:
-            self.update_session_cache_legc_on_export(data.uuid, data.legc_on_export)
-        for name in ("baked", "res_mode", "include_ucx"):
+        if "rgbm_export_path" in applied:
+            self.update_session_cache_rgbm_path(data.uuid, data.rgbm_export_path)
+        if "baking_export_path" in applied:
+            self.update_session_cache_baking_path(data.uuid, data.baking_export_path)
+        if "rgbm_on_export" in applied:
+            self.update_session_cache_rgbm_on_export(data.uuid, data.rgbm_on_export)
+        for name in ("baked", "res_mode"):
             if name in applied:
                 self.update_session_cache_setting(data.uuid, name, getattr(data, name))
 
@@ -250,8 +253,8 @@ class LayerManager:
         if uuid in _session_cache:
             del _session_cache[uuid]
         
-        if uuid in _legc_session_cache:
-            del _legc_session_cache[uuid]
+        if uuid in _rgbm_session_cache:
+            del _rgbm_session_cache[uuid]
 
         # Remove it from Layer Manager list (and the selection)
         self.layers.remove(entry)
@@ -479,23 +482,28 @@ class LayerManager:
             _session_cache[uuid] = {}
         _session_cache[uuid]["export_path"] = export_path
 
-    def update_session_cache_legc(self, uuid, legc_applied):
+    def update_session_cache_rgbm(self, uuid, rgbm_applied):
         if uuid not in _session_cache or isinstance(_session_cache[uuid], str):
             _session_cache[uuid] = {}
-        _session_cache[uuid]["legc_applied"] = legc_applied
+        _session_cache[uuid]["rgbm_applied"] = rgbm_applied
 
-    def update_session_cache_legc_on_export(self, uuid, legc_on_export):
+    def update_session_cache_rgbm_on_export(self, uuid, rgbm_on_export):
         if uuid not in _session_cache or isinstance(_session_cache[uuid], str):
             _session_cache[uuid] = {}
-        _session_cache[uuid]["legc_on_export"] = legc_on_export
+        _session_cache[uuid]["rgbm_on_export"] = rgbm_on_export
 
-    def update_session_cache_legc_path(self, uuid, legc_export_path):
+    def update_session_cache_rgbm_path(self, uuid, rgbm_export_path):
         if uuid not in _session_cache  or isinstance(_session_cache[uuid], str):
             _session_cache[uuid] = {}
-        _session_cache[uuid]["legc_export_path"] = legc_export_path
+        _session_cache[uuid]["rgbm_export_path"] = rgbm_export_path
+
+    def update_session_cache_baking_path(self, uuid, baking_export_path):
+        if uuid not in _session_cache or isinstance(_session_cache[uuid], str):
+            _session_cache[uuid] = {}
+        _session_cache[uuid]["baking_export_path"] = baking_export_path
 
     def update_session_cache_setting(self, uuid, name, value):
-        """Baked / Tiled settings (baked, res_mode, include_ucx)."""
+        """Baked / Tiled settings (baked, res_mode)."""
         if uuid not in _session_cache or isinstance(_session_cache[uuid], str):
             _session_cache[uuid] = {}
         _session_cache[uuid][name] = value
@@ -511,13 +519,15 @@ class LayerManager:
                 return
             if "export_path" in cached:
                 data.export_path = cached["export_path"]
-            if "legc_export_path" in cached:
-                data.legc_export_path = cached["legc_export_path"]
-            if "legc_applied" in cached:
-                data.legc_applied = cached["legc_applied"]
-            if "legc_on_export" in cached:
-                data.legc_on_export = cached["legc_on_export"]
-            for name in ("baked", "res_mode", "include_ucx"):
+            if "rgbm_export_path" in cached:
+                data.rgbm_export_path = cached["rgbm_export_path"]
+            if "baking_export_path" in cached:
+                data.baking_export_path = cached["baking_export_path"]
+            if "rgbm_applied" in cached:
+                data.rgbm_applied = cached["rgbm_applied"]
+            if "rgbm_on_export" in cached:
+                data.rgbm_on_export = cached["rgbm_on_export"]
+            for name in ("baked", "res_mode"):
                 if name in cached:
                     setattr(data, name, cached[name])
                 

@@ -103,11 +103,17 @@ class MainWindow(mixin, QWidget):
         export_layout.addWidget(self.export_all_button)
         self.window_layout.addWidget(self.export_bar)
 
+        # Hint on the left, version on the right: both on the same line
+        self.footer = QWidget()
+        footer_layout = QHBoxLayout(self.footer)
+        footer_layout.setContentsMargins(0, 0, 0, 0)
         self.hint_label = QLabel("Right click layer for more options")
-        self.window_layout.addWidget(self.hint_label)
-
-        self.tool_version = QLabel("VFS Layer Tools v4.0.0")
-        self.window_layout.addWidget(self.tool_version)
+        self.tool_version = QLabel("VFS Layer Tools v5.0.0")
+        self.tool_version.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        footer_layout.addWidget(self.hint_label)
+        footer_layout.addStretch()
+        footer_layout.addWidget(self.tool_version)
+        self.window_layout.addWidget(self.footer)
 
         self.layer_manager = LayerManager()
         self.layer_manager.on_selection_changed = self._update_export_buttons
@@ -405,4 +411,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main()

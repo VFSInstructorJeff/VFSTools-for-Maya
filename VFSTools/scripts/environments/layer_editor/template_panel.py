@@ -17,13 +17,13 @@ OVERRIDE_OPTIONS = [
     ("Layer Name", "layer_name", "Rename every layer to Name_01, Name_02, ... (needs a name in the TEMPLATE row)"),
     ("Visibility", "visibility", "Layer visibility"),
     ("Layer Mode", "display_type", "Normal / Template / Reference"),
-    ("Export Path", "export_path", "Export folder"),
-    ("RGBm Export Path", "legc_export_path", "RGB Mask export folder"),
+    ("Export / Engine Path", "export_path", "Export folder (the Engine export folder on Baked layers)"),
+    ("Baking Export Path", "baking_export_path", "Baking export folder (Baked layers)"),
+    ("RGBm Export Path", "rgbm_export_path", "RGB Mask export folder (Tiled layers)"),
     ("Move To Origin", "use_origin", "'Move to origin' on export"),
-    ("RGB Mask", "legc_on_export", "Run the RGB Mask pass on export"),
-    ("Baked / Tiled", "baked", "Switch every layer to Baked or Tiled (Baked layers start on High-Low)"),
+    ("RGB Mask", "rgbm_on_export", "Run the RGB Mask pass on export"),
+    ("Baked / Tiled", "baked", "Switch every layer to Baked or Tiled (layers start on High-Low)"),
     ("High / Low", "res_mode", "High / Low / High-Low on Baked layers (a layer with no matching objects falls back to High-Low)"),
-    ("Include UCX", "include_ucx", "'Include UCX' on Baked layers"),
 ]
 
 MODE_NAMES = ["Normal", "Template", "Reference"]
@@ -179,7 +179,7 @@ class TemplatePanel(QWidget):
             return "Visible" if value else "Hidden"
         if name == "display_type":
             return MODE_NAMES[value]
-        if name in ("use_origin", "legc_on_export", "include_ucx"):
+        if name in ("use_origin", "rgbm_on_export"):
             return "On" if value else "Off"
         if name == "baked":
             return "Baked" if value else "Tiled"

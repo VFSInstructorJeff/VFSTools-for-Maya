@@ -113,7 +113,7 @@ def run_batch_export(parent, entries):
     # ---- Part 1: regular export paths ----
     valid, problems = [], []
     for entry in entries:
-        reason = _folder_problem(entry["data"].export_path)
+        reason = entry["widget"].export_path_problem()      # Depends on the layer's mode (Tiled / Baked HL, H, L)
         if reason:
             problems.append((entry["data"].maya_layer_name, reason))
         else:
@@ -128,18 +128,18 @@ def run_batch_export(parent, entries):
     # ---- Part 2: RGBm export paths (only for layers that are still going to be exported) ----
     rgbm_problems = []
     for entry in valid:
-        if entry["widget"]._should_run_legc():
-            reason = _folder_problem(entry["data"].legc_export_path)
+        if entry["widget"]._should_run_rgbm():
+            reason = _folder_problem(entry["data"].rgbm_export_path)
             if reason:
                 rgbm_problems.append((entry, reason))
 
-    legc_modes = {}
+    rgbm_modes = {}
     if rgbm_problems:
         choice = _ask_missing_rgbm_paths(parent, [(e["data"].maya_layer_name, r) for e, r in rgbm_problems])
         if choice is None:
             return      # Cancelled: nothing is exported
         for entry, _ in rgbm_problems:
-            legc_modes[entry["data"].uuid] = choice
+            rgbm_modes[entry["data"].uuid] = choice
 
     # ---- Export ----
     exported = 0
@@ -150,7 +150,7 @@ def run_batch_export(parent, entries):
         for entry in valid:
             layer_report = []
             try:
-                ok = entry["widget"].export_layer_batch(layer_report, legc_modes.get(entry["data"].uuid))
+                ok = entry["widget"].export_layer_batch(layer_report, rgbm_modes.get(entry["data"].uuid))
             except Exception as error:      # One broken layer must not stop the others
                 ok = False
                 layer_report.append({

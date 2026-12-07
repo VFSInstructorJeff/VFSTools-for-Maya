@@ -21,14 +21,14 @@ class VFSLayerData:
 
     use_origin: bool = False
     export_path: str = ""
-    legc_export_path: str = ""
-    legc_on_export: bool = False    # Run the RGB Mask (RGBm) pass when this layer is exported (stored, no longer resets after export)
-    legc_applied: bool = False      # The RGB Mask pass has already been run on this layer (Undo button visible)
+    rgbm_export_path: str = ""      # Tiled: RGBm export folder
+    baking_export_path: str = ""    # Baked: Baking export folder (export_path is the Engine folder in Baked, the regular folder in Tiled)
+    rgbm_on_export: bool = False    # Run the RGB Mask (RGBm) pass when this layer is exported (stored, no longer resets after export)
+    rgbm_applied: bool = False      # The RGB Mask pass has already been run on this layer (Undo button visible)
 
-    # Baked / Tiled pipeline. Tiled (baked=False) is the original behavior. Baked adds the High/Low switch and skips RGBm.
-    baked: bool = False
-    res_mode: str = "HL"            # Baked only: "H" (only *_high / *_HIGH), "L" (only *_low / *_LOW) or "HL" (everything). Always "HL" in Tiled.
-    include_ucx: bool = False       # Baked only: also export the UCX meshes that belong to the exported geometry
+    # Baked / Tiled pipeline. Baked (baked=True) is the default. Baked adds the High/Low switch and skips RGBm.
+    baked: bool = True
+    res_mode: str = "HL"            # Baked only: "HL" (everything), "H" (only *_high / *_HIGH) or "L" (only *_low / *_LOW). Always "HL" in Tiled.
 
     # ------------ FUNCTIONS ------------
 
@@ -77,11 +77,11 @@ class LayerTemplate:
         "color_rgb": None,      # None = no custom color
         "use_origin": False,
         "export_path": "",
-        "legc_export_path": "",
-        "legc_on_export": False,
-        "baked": False,
+        "rgbm_export_path": "",
+        "baking_export_path": "",
+        "rgbm_on_export": False,
+        "baked": True,
         "res_mode": "HL",
-        "include_ucx": False,
     }
 
     applied: dict = field(default_factory=dict)
