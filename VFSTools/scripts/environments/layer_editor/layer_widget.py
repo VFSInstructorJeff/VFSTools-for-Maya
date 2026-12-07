@@ -32,9 +32,13 @@ TAB_WIDTH = 20
 # Layer name box: never narrower than this many characters
 NAME_MIN_CHARS = 8
 
+EXPORT_BUTTON_WIDTH = 50
+SMALL_BUTTON_WIDTH = 24
+
 # Row heights: just the top row, or with the export settings row open
 COLLAPSED_HEIGHT = 30
 EXPANDED_HEIGHT = 88      # Top row + two export rows
+TOP_ROW_HEIGHT = COLLAPSED_HEIGHT - 8     # The top row always has this height (row height minus the 4 px margins), open or closed
 
 # Persistent mat named and renamed for RGBm exports
 RGBM_SHARED_MATERIAL = "M_RGBm_shared"
@@ -136,6 +140,21 @@ class LayerWidget(QWidget):
         self.populate_ui()
         self.connect_signals()
 
+    # ------------ SIZE ------------
+
+    def minimum_row_width(self):
+        """Narrowest this row can get with everything on it visible (name box at its minimum, Export button included).
+        Used by the main window to set its minimum width. Counts the buttons that are hidden right now
+        (Export on the Template row, HL/H/L in Tiled), so the number doesn't change when the mode changes."""
+        spacing = self.top_layout.spacing()
+        width = self.top_layout.minimumSize().width()
+        if self.export_button.isHidden():
+            width += EXPORT_BUTTON_WIDTH + spacing
+        if self.res_button.isHidden():
+            width += SMALL_BUTTON_WIDTH + spacing
+        margins = self.main_layout.contentsMargins()
+        return TAB_WIDTH + margins.left() + margins.right() + width
+
     # ------------ BUILD UI ------------
 
     def build_ui(self):
@@ -144,6 +163,8 @@ class LayerWidget(QWidget):
         self.top_row = QWidget()
         self.top_layout = QHBoxLayout(self.top_row)
         self.top_layout.setContentsMargins(0, 0, 0, 0)
+        # Fixed height: opening the export rows must never stretch the buttons of this row
+        self.top_row.setFixedHeight(TOP_ROW_HEIGHT)
 
         '''
         TODO: Get draggable feature working. For now, just commenting this out since it doesn't work currently.
@@ -167,7 +188,7 @@ class LayerWidget(QWidget):
 
         self.name_edit = LayerNameEdit(self.data.maya_layer_name)
         # The name box is the flexible part of the row: it grows to the next element and shrinks first (down to NAME_MIN_CHARS)
-        self.name_edit.setMinimumWidth(self.name_edit.fontMetrics().horizontalAdvance("W" * NAME_MIN_CHARS) + 12)
+        self.name_edit.setMinimumWidth(self.name_edit.fontMetrics().horizontalAdvance("0" * NAME_MIN_CHARS) + 12)
         self.name_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.name_edit.setReadOnly(True)
         self._refresh_name_style()
@@ -176,9 +197,9 @@ class LayerWidget(QWidget):
 
         # Baked mode only: which part of the layer is shown / exported (HL / H / L), in the Baked tab color
         self.res_button = QPushButton(self.data.res_mode)
-        self.res_button.setFixedWidth(24)
+        self.res_button.setFixedWidth(SMALL_BUTTON_WIDTH)
         self.res_button.setStyleSheet(
-            f"QPushButton {{ background-color: {BAKED_TAB_COLOR}; color: #ffffff; font-weight: bold; border: 1px solid #0d1840; }}"
+            f"QPushButton {{ background-color: {BAKED_TAB_COLOR}; color: #ffffff; font-weight: bold; border: 1px solid #0d1840; padding: 0px; }}"
             f"QPushButton:hover {{ background-color: #2a46a0; }}"
             f"QPushButton:pressed {{ background-color: #111f4d; }}"
         )
@@ -189,13 +210,15 @@ class LayerWidget(QWidget):
         self.mode_button.setFixedWidth(24)
         self.mode_button.setToolTip("Cycle layer mode: Normal / Template / Reference")
 
+        self.res_button.setFixedHeight(min(self.mode_button.sizeHint().height(), TOP_ROW_HEIGHT))    # Same height as the other (unstyled) buttons
+
         self.export_toggle = QPushButton(QIcon(CONFIG_DROPDOWN), "")
         self.export_toggle.setFixedWidth(24)
         self.export_toggle.setCheckable(True)
         self.export_toggle.setToolTip("Toggle export settings")
 
         self.export_button = QPushButton("Export")
-        self.export_button.setFixedWidth(50)
+        self.export_button.setFixedWidth(EXPORT_BUTTON_WIDTH)
         self.export_button.setToolTip("Export layer")
 
         # self.top_layout.addWidget(self.drag_handle)
@@ -285,6 +308,7 @@ class LayerWidget(QWidget):
         self.main_layout.addWidget(self.top_row)
         self.main_layout.addWidget(self.separator)
         self.main_layout.addWidget(self.bottom_row)
+        self.main_layout.setAlignment(Qt.AlignTop)      # Extra height goes below the rows, never into them
 
     def populate_ui(self):
         # Visibility button reflects current state
@@ -1536,4 +1560,4 @@ class LayerWidget(QWidget):
     def mouseMoveEvent(self, e):
         if e.buttons() == Qt.LeftButton:
             drag = QDrag(self)
-            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder
+            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder

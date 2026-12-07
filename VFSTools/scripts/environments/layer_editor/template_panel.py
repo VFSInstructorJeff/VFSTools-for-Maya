@@ -28,6 +28,12 @@ OVERRIDE_OPTIONS = [
 
 MODE_NAMES = ["Normal", "Template", "Reference"]
 
+APPLY_DIRTY_STYLE = (
+    "QPushButton { background-color: #F29B1D; color: #111111; font-weight: bold; }"
+    "QPushButton:hover { background-color: #F7B04A; }"
+    "QPushButton:pressed { background-color: #D4850F; }"
+)
+
 OVERRIDES_TOOLTIP = (
     "After clicking Apply, the TEMPLATE Layer OVERRIDES every checked setting on ALL layers, "
     "including layers that already exist.\n\n"
@@ -151,7 +157,10 @@ class TemplatePanel(QWidget):
     # ------------ DRAFT TRACKING ------------
 
     def update_dirty(self):
-        self.unsaved_icon.setVisible(self.template.is_dirty)
+        dirty = self.template.is_dirty
+        self.unsaved_icon.setVisible(dirty)
+        # Orange Apply button while there are unsaved changes (same orange as the warning icon)
+        self.apply_button.setStyleSheet(APPLY_DIRTY_STYLE if dirty else "")
 
     def on_value_set(self, name, value):
         self.template.set_draft(name, value)

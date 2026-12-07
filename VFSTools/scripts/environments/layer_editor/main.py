@@ -126,6 +126,7 @@ class MainWindow(mixin, QWidget):
         self._setup_color_palette()
         self.setup_toolbar()
         self._setup_template_panel()
+        self._update_minimum_width()
         self.load_existing_layers()
 
         # Scene callbacks
@@ -211,6 +212,13 @@ class MainWindow(mixin, QWidget):
     # --------------------------------
     # Template Layer
     # --------------------------------
+
+    def _update_minimum_width(self):
+        """The window can't get narrower than a layer row at its minimum (name box at 8 characters, Export button visible)."""
+        row = self.template_panel.row.minimum_row_width()
+        margins = self.window_layout.contentsMargins()
+        scrollbar = self.scroll_area.verticalScrollBar().sizeHint().width()
+        self.setMinimumWidth(row + margins.left() + margins.right() + 2 * self.scroll_area.frameWidth() + scrollbar)
 
     def _setup_template_panel(self):
         # Pinned at the very top, above the toolbar, so it stands out from the layers and never scrolls
@@ -411,4 +419,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main()
