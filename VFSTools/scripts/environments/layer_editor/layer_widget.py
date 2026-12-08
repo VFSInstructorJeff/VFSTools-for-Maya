@@ -449,9 +449,9 @@ class LayerWidget(QWidget):
         self.rgbm_path_edit.setVisible(not baked)
         self.baking_path_edit.setVisible(baked)
 
-        self.path_edit.setPlaceholderText("No Engine export path set" if baked else "No export path set")
-        self.path_edit.setToolTip("Engine export path" if baked else "Export path")
-        self.path_button.setToolTip("Set Engine export folder" if baked else "Set export folder")
+        self.path_edit.setPlaceholderText("No Engine export path set")
+        self.path_edit.setToolTip("Engine export path")
+        self.path_button.setToolTip("Set Engine export folder")
         self.second_path_button.setToolTip("Set Baking export folder" if baked else "Set RGBm export folder")
 
     # ------------ MAYA UPDATES ------------
@@ -1560,4 +1560,4 @@ class LayerWidget(QWidget):
     def mouseMoveEvent(self, e):
         if e.buttons() == Qt.LeftButton:
             drag = QDrag(self)
-            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder
+            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder
