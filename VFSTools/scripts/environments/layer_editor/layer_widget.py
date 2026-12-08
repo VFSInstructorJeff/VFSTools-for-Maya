@@ -615,6 +615,25 @@ class LayerWidget(QWidget):
 
         return [root for root in roots if has_real_geometry(root)]
 
+    def _sibling_ucx(self, roots, members=None):
+        """The UCX_ meshes that sit next to the given roots, in the same group (the LOW folder), at the same
+        hierarchy level as the _low pieces. UCX nested inside a root already travel with it, so they aren't repeated here.
+        Roots at the top of the outliner have no group: the UCX_ meshes of the layer that are also at the top are used."""
+        layer_nodes = None
+        found = []
+        for root in roots:
+            if not self._has_geometry(root):
+                continue    # A whole LOW group is the root: its UCX_ meshes are inside it and already come along
+            parent = cmds.listRelatives(root, parent=True, fullPath=True)
+            if parent:
+                siblings = cmds.listRelatives(parent[0], children=True, type="transform", fullPath=True) or []
+            else:
+                if layer_nodes is None:
+                    layer_nodes = self._layer_nodes(members)
+                siblings = [n for n in layer_nodes if n.count("|") == 1]
+            found.extend(n for n in siblings if self._is_ucx(n) and n not in roots)
+        return list(dict.fromkeys(found))
+
     def _apply_res_visibility(self, mode):
         """Show only the High / Low part of the layer (or everything for "HL") by setting the objects' visibility.
         Overrides any visibility the user set on those objects themselves."""
@@ -1177,9 +1196,10 @@ class LayerWidget(QWidget):
         """What this export writes: a list of (file name without extension, nodes to select, folder, with UCX).
         Tiled: one file with the whole layer (LayerName) in the export folder.
         Baked, depending on the HL / H / L button:
-            HL -> LOW with UCX to Engine, HIGH and LOW without UCX to Baking
+            HL -> LOW with UCX to Engine (named after the layer, no suffix), HIGH and LOW without UCX to Baking (_HIGH / _LOW)
             H  -> HIGH without UCX to Baking
-            L  -> LOW with UCX to Engine, LOW without UCX to Baking (only if a Baking path is set)
+            L  -> LOW with UCX to Engine (named after the layer), LOW without UCX to Baking (only if a Baking path is set)
+        The Engine LOW takes the UCX_ meshes that sit next to the _low pieces in the same group, as well as any nested inside them.
         The second value returned is the list of High / Low parts that were wanted but have no objects."""
         name = self.data.maya_layer_name
         if not self.data.baked:
@@ -1192,7 +1212,8 @@ class LayerWidget(QWidget):
         jobs, missing = [], []
         if res in ("HL", "L"):
             if low_roots:
-                jobs.append((f"{name}_LOW", low_roots, self.data.export_path, True))        # Engine: with UCX
+                engine_nodes = low_roots + self._sibling_ucx(low_roots, members)
+                jobs.append((name, engine_nodes, self.data.export_path, True))              # Engine: with UCX, named like the layer
             else:
                 missing.append("LOW")
         if res in ("HL", "H"):
@@ -1560,4 +1581,4 @@ class LayerWidget(QWidget):
     def mouseMoveEvent(self, e):
         if e.buttons() == Qt.LeftButton:
             drag = QDrag(self)
-            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder
+            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder
