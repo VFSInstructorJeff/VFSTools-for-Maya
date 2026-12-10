@@ -117,6 +117,8 @@ class MainWindow(mixin, QWidget):
 
         self.layer_manager = LayerManager()
         self.layer_manager.on_selection_changed = self._update_export_buttons
+        self.layer_manager.on_layers_changed = self._on_layers_synced           # Layers changed in Maya (created / deleted / undo / rename / reorder)
+        self.layer_manager.on_delete_requested = self.delete_layer_from_menu    # "Delete Layer" in a row's right click menu
         self.layer_container.background_clicked.connect(self.layer_manager.clear_selection)
         self.export_selected_button.clicked.connect(self.export_selected_layers)
         self.export_all_button.clicked.connect(self.export_all_layers)
@@ -143,11 +145,9 @@ class MainWindow(mixin, QWidget):
             lambda *args: QTimer.singleShot(0, self.refresh_layers)
         )
 
-        # Maya layer callbacks
-        self._layer_added_callback = om.MEventMessage.addEventCallback(
-            "displayLayerAdded",
-            lambda *args: self.on_maya_layer_added()
-        )
+        # Maya layer callbacks (layers added / deleted / restored with undo, renamed, reordered).
+        # Registered by the layer manager, removed again in _teardown_callbacks()
+        self.layer_manager.install_callbacks()
 
         _current_instance = self
 
@@ -205,7 +205,8 @@ class MainWindow(mixin, QWidget):
         move_up.setToolTip("Move selected layer(s) up")
         move_down.setToolTip("Move selected layer(s) down")
         resync_btn.setToolTip("Resync with Maya's layers\n"
-                              "Use after layers were deleted or restored (Ctrl+Z) outside of this tool")
+                              "The tool already follows Maya's layers by itself (created, deleted, restored with Ctrl+Z, renamed, reordered).\n"
+                              "Use this only as a manual fallback if the list ever looks out of date.")
         help_btn.setToolTip("Open documentation")
         bug_btn.setToolTip("Report a bug")
 
@@ -254,6 +255,17 @@ class MainWindow(mixin, QWidget):
         self.layer_manager.remove_selected()
         for widget in widgets:
             self.layer_layout.removeWidget(widget)
+
+    def delete_layer_from_menu(self, widget):
+        """The Delete Layer item of a row's context menu. A row that is part of the selection deletes the whole selection,
+        any other row deletes just itself. Same rules (and confirmation) as the toolbar's delete button."""
+        entry = next((x for x in self.layer_manager.layers if x["widget"] == widget), None)
+        if entry is None:
+            return
+        if entry not in self.layer_manager.selected_entries:
+            self.layer_manager._set_selection([entry])
+            self.layer_manager.anchor_entry = entry
+        self.delete_selected_layer()
 
     def move_selected_up(self):
         self.layer_manager.move_selected_up()
@@ -335,30 +347,12 @@ class MainWindow(mixin, QWidget):
     # Maya Layer Sync
     # --------------------------------
 
-    def on_maya_layer_added(self):
-        if self.layer_manager._creating or self._refreshing:
+    def _on_layers_synced(self, added, removed):
+        """The layer manager re-synced itself with Maya's layers: bring the rows on screen in line."""
+        if self._refreshing or not isValid(self):
             return
-        try:
-            maya_layers = [l for l in cmds.ls(type="displayLayer") if l != "defaultLayer"]
-            known_names = {entry["data"].maya_layer_name for entry in self.layer_manager.layers}
-
-            for layer_name in maya_layers:
-                if layer_name not in known_names:
-                    uuid = cmds.ls(layer_name, uuid=True)[0]
-                    data = VFSLayerData(uuid=uuid, maya_layer_name=layer_name)
-                    self.layer_manager._sync_from_maya(data)
-
-                    widget = LayerWidget(data)
-                    self.layer_manager.connect_widget(widget)
-
-                    entry = {"data": data, "widget": widget}
-                    self.layer_manager.layers.insert(0, entry)
-                    self.layer_manager._attach_node_callback(entry)
-
-                    self.layer_layout.insertWidget(0, widget, alignment=Qt.AlignTop)
-
-        except RuntimeError:
-            pass  # Fired during scene switch before refresh completed, safe to ignore
+        self._sync_layout_order()
+        self._update_export_buttons()
 
     # --------------------------------
     # Cleanup
@@ -372,23 +366,17 @@ class MainWindow(mixin, QWidget):
         super().closeEvent(event)
 
     def _teardown_callbacks(self):
-        """Remove node + scene callbacks. Called from closeEvent, and also
+        """Remove layer + scene callbacks. Called from closeEvent, and also
         called directly on the previous instance from __init__ since
         cmds.deleteUI() does not reliably trigger closeEvent."""
-        # Remove node callbacks for all layers
-        for entry in self.layer_manager.layers:
-            uuid = entry["data"].uuid
-            self.layer_manager._remove_node_callback(uuid)
+        # The layer manager removes ITS callbacks: the scene-wide layer ones and each layer's own
+        self.layer_manager.remove_callbacks()
 
         for cb in (self._save_callback, self._new_callback, self._open_callback):
             try:
                 om.MSceneMessage.removeCallback(cb)
             except RuntimeError:
                 pass  # Already removed
-        try:
-            om.MEventMessage.removeCallback(self._layer_added_callback)
-        except RuntimeError:
-            pass  # Already removed
 
 
 def _attach_to_restored_control(widget):
@@ -419,4 +407,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main()

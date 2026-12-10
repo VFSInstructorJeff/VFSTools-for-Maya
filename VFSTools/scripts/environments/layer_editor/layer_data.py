@@ -3,6 +3,8 @@
 from dataclasses import dataclass, asdict, fields, field
 from typing import ClassVar, Optional
 
+from environments.layer_editor.layer_naming import display_name as _display_name
+
 # ------------ SETUP DATA CLASS ------------
 # Using data class for cleaner code (automatically handles __init__ and self.var = var assignments)
 @dataclass
@@ -30,7 +32,15 @@ class VFSLayerData:
     baked: bool = True
     res_mode: str = "HL"            # Baked only: "HL" (everything), "H" (only *_high / *_HIGH) or "L" (only *_low / *_LOW). Always "HL" in Tiled.
 
+    # Viewport filter, both pipelines: "ALL" (every mesh), "GEO" (only geometry, no UCX_ meshes) or "UCX" (only UCX_ meshes)
+    ucx_mode: str = "ALL"
+
     # ------------ FUNCTIONS ------------
+
+    @property
+    def display_name(self):
+        """The layer name as the tool shows it and uses it for export file names: no _LYR suffix."""
+        return _display_name(self.maya_layer_name)
 
     # Write all data to a dictionary to store it neatly
     def to_dict(self):

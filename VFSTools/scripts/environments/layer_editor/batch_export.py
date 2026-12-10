@@ -115,7 +115,7 @@ def run_batch_export(parent, entries):
     for entry in entries:
         reason = entry["widget"].export_path_problem()      # Depends on the layer's mode (Tiled / Baked HL, H, L)
         if reason:
-            problems.append((entry["data"].maya_layer_name, reason))
+            problems.append((entry["data"].display_name, reason))
         else:
             valid.append(entry)
 
@@ -135,7 +135,7 @@ def run_batch_export(parent, entries):
 
     rgbm_modes = {}
     if rgbm_problems:
-        choice = _ask_missing_rgbm_paths(parent, [(e["data"].maya_layer_name, r) for e, r in rgbm_problems])
+        choice = _ask_missing_rgbm_paths(parent, [(e["data"].display_name, r) for e, r in rgbm_problems])
         if choice is None:
             return      # Cancelled: nothing is exported
         for entry, _ in rgbm_problems:
@@ -154,7 +154,7 @@ def run_batch_export(parent, entries):
             except Exception as error:      # One broken layer must not stop the others
                 ok = False
                 layer_report.append({
-                    "layer": entry["data"].maya_layer_name,
+                    "layer": entry["data"].display_name,
                     "title": "Unexpected error",
                     "message": str(error) or error.__class__.__name__,
                     "fatal": True,

@@ -41,8 +41,9 @@ class TemplateLayerWidget(LayerWidget):
                                   "Leave empty to keep Maya's default layer names.")
         self._refresh_name_style()
 
-        # Nothing to export
+        # Nothing to export, and no layer whose meshes could be filtered (the All / Geo / UCX view is per layer)
         self.export_button.setVisible(False)
+        self.ucx_button.setVisible(False)
 
         self.color_button.setToolTip("Color layers start with")
         self.visibility_button.setToolTip("Visibility layers start with")
@@ -121,6 +122,9 @@ class TemplateLayerWidget(LayerWidget):
         self._refresh_mode_ui()
         self._emit_value("baked", baked)
         self._emit_value("res_mode", "HL")
+
+    def cycle_ucx_mode(self):
+        pass  # The All / Geo / UCX view belongs to real layers, not to the template
 
     def cycle_res_mode(self):
         # No layer to look at here, so it simply cycles HL -> H -> L -> HL

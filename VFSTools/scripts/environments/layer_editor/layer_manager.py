@@ -1,8 +1,11 @@
 # ------------ IMPORT LIBRARIES/MODULES ------------
+import contextlib
 import json
 import re
+import time
 
-from maya import cmds
+from maya import cmds, mel
+from maya import utils as maya_utils
 from maya.api import OpenMaya as om
 
 from PySide6.QtCore import Qt
@@ -11,6 +14,8 @@ from PySide6.QtGui import QIcon, QGuiApplication
 from environments.layer_editor.layer_data import VFSLayerData, LayerTemplate      # Import data
 from environments.layer_editor.layer_widget import LayerWidget     # Import UI
 from environments.layer_editor.constants import HIDDEN, VISIBLE    # Import icons
+from environments.layer_editor.layer_naming import (safe_node_name, display_name, to_maya_name,
+                                                    unique_maya_name, clean_layer_name)
 
 # _var is to indicate a private var
 # Putting this dict at module level so the information is saved even if the tool is closed
@@ -31,20 +36,39 @@ class LayerManager:
         self.anchor_entry = None          # Where Shift+click ranges start from
         self.on_selection_changed = None  # Optional callback so the UI can update (e.g. the Export Selected button)
         self.template = LayerTemplate()   # TEMPLATE LAYER settings (not a real layer, never in self.layers)
+        self.on_layers_changed = None     # Optional callback(added, removed): the tool re-synced itself after Maya's layers changed
+        self.on_delete_requested = None   # Optional callback(widget): "Delete Layer" was picked in a row's context menu
         self._attr_callbacks = {}   # uuid (key) -> (attr_cb_id, name_cb_id) (tuple value)
-        self._creating = False      # Checking if a layer is being created to delay other callbacks so there isn't conflict
+        self._global_callbacks = [] # Scene-wide callbacks (layer added / removed, undo / redo), see install_callbacks()
+        self._busy = 0              # > 0 while the tool itself changes layers, so the callbacks don't react to its own changes
+        self._graveyard = {}        # uuid -> data of layers that were deleted, so Ctrl+Z brings back ALL of their settings
+        self._sync_pending = False  # A re-sync is already queued (several Maya events become a single re-sync)
+        self._sync_serial = 0
+        self._undo_serial = 0       # Counts undo / redo events
+        self._last_undo_time = 0.0
+        self._dead = False          # Set when the tool is closed: queued re-syncs are dropped
+
+    @contextlib.contextmanager
+    def busy(self):
+        """Wrap the tool's OWN layer changes in this so the Maya callbacks ignore them."""
+        self._busy += 1
+        try:
+            yield
+        finally:
+            self._busy -= 1
 
     # ------------ CREATE LAYER METHOD ------------
 
     # Pass only name and if it should be empty or if it should contain the user selection
-    def create_layer(self, empty=True, name="layer"):
-        self._creating = True
-        try:
+    # `name` is the name as the tool shows it: the _LYR suffix is added here
+    def create_layer(self, empty=True, name="layer1"):
+        with self.busy():
             # The TEMPLATE LAYER's name (if set) replaces the default: Name_01, Name_02, ...
-            name = self._next_template_layer_name() or name
+            display = safe_node_name(self._next_template_layer_name() or name)
 
-            # Make Maya layer
-            maya_layer = cmds.createDisplayLayer(e=empty, n=name)
+            # Make Maya layer (named Name_LYR, or Name1_LYR... if that is taken)
+            maya_layer = cmds.createDisplayLayer(e=empty, n=unique_maya_name(display))
+            maya_layer = self._ensure_suffix(maya_layer)     # Safety net, in case Maya still changed the name
 
             # Get the maya layer UUID (best way of consistently keeping track of any changes made to a layer, since all other info is mutable)
             uuid = cmds.ls(maya_layer, uuid=True)[0]
@@ -75,10 +99,6 @@ class LayerManager:
             if not empty:
                 cmds.select(clear=True)
 
-        finally:
-            # Set _creating to False when done
-            self._creating = False
-
         return widget
 
     def connect_widget(self, widget):
@@ -90,26 +110,29 @@ class LayerManager:
         widget.rgbm_state_changed.connect(self.update_session_cache_rgbm)
         widget.rgbm_on_export_changed.connect(self.update_session_cache_rgbm_on_export)
         widget.setting_changed.connect(self.update_session_cache_setting)
+        widget.delete_requested.connect(self._on_delete_requested)
+
+    def _on_delete_requested(self, widget):
+        if self.on_delete_requested:
+            self.on_delete_requested(widget)
 
     # ------------ TEMPLATE LAYER ------------
 
     @staticmethod
     def _safe_node_name(name):
         """Make a string usable as a Maya node name."""
-        name = re.sub(r"[^0-9A-Za-z_]", "_", name.strip())
-        if name and name[0].isdigit():
-            name = "_" + name
-        return name
+        return safe_node_name(name)
 
     def _next_template_layer_name(self):
-        """Next free 'Name_NN' for a new layer, or None if the TEMPLATE LAYER has no name."""
+        """Next free 'Name_NN' (as shown in the tool, no suffix) for a new layer, or None if the TEMPLATE LAYER has no name."""
         base = self._safe_node_name(self.template.applied.get("layer_name", ""))
         if not base:
             return None
         pattern = re.compile(rf"^{re.escape(base)}_(\d+)$")
-        numbers = [int(m.group(1)) for m in (pattern.match(l) for l in cmds.ls(type="displayLayer")) if m]
+        # Compare the names as the tool shows them (without the _LYR suffix)
+        numbers = [int(m.group(1)) for m in (pattern.match(display_name(l)) for l in cmds.ls(type="displayLayer")) if m]
         number = max(numbers, default=0) + 1
-        while cmds.objExists(f"{base}_{number:02d}"):
+        while cmds.objExists(to_maya_name(f"{base}_{number:02d}")):
             number += 1
         return f"{base}_{number:02d}"
 
@@ -172,23 +195,25 @@ class LayerManager:
             cmds.undoInfo(closeChunk=True)
 
     def _rename_all_layers(self, base):
-        """Rename every layer to Name_01, Name_02, ... (the oldest/bottom layer gets 01, like new layers do)."""
+        """Rename every layer to Name_01, Name_02, ... (the oldest/bottom layer gets 01, like new layers do).
+        The Maya names get the _LYR suffix: Name_01_LYR, Name_02_LYR, ..."""
         base = self._safe_node_name(base)
         if not base:
             return
 
         ordered = [e for e in reversed(self.layers) if cmds.objExists(e["data"].maya_layer_name)]
 
-        # Two passes through temporary names so a layer can't collide with another layer's old name
-        for i, entry in enumerate(ordered):
-            entry["data"].maya_layer_name = cmds.rename(entry["data"].maya_layer_name, f"__vfs_rename_{i}__")
+        with self.busy():
+            # Two passes through temporary names so a layer can't collide with another layer's old name
+            for i, entry in enumerate(ordered):
+                entry["data"].maya_layer_name = cmds.rename(entry["data"].maya_layer_name, f"__vfs_rename_{i}__")
 
-        width = max(2, len(str(len(ordered))))
-        for i, entry in enumerate(ordered, 1):
-            new_name = cmds.rename(entry["data"].maya_layer_name, f"{base}_{i:0{width}d}")
-            entry["data"].maya_layer_name = new_name
-            entry["widget"].name_edit.setText(new_name)
-            entry["widget"].name_edit.setCursorPosition(0)
+            width = max(2, len(str(len(ordered))))
+            for i, entry in enumerate(ordered, 1):
+                new_name = cmds.rename(entry["data"].maya_layer_name, unique_maya_name(f"{base}_{i:0{width}d}"))
+                entry["data"].maya_layer_name = new_name
+                entry["widget"].name_edit.setText(display_name(new_name))
+                entry["widget"].name_edit.setCursorPosition(0)
 
     # Saved straight away on Apply (not only before a scene save), so it survives closing/reopening the tool.
     # fileInfo lives in the scene, so a new scene starts with a blank TEMPLATE LAYER.
@@ -212,17 +237,24 @@ class LayerManager:
         if not self.selected_entries:
             return
         # Remove every selected layer (a copy of the list, since remove_layer edits the selection)
-        for entry in list(self.selected_entries):
-            self.remove_layer(entry["widget"])
-    
+        # One undo chunk: a single Ctrl+Z brings all of them back
+        cmds.undoInfo(openChunk=True, chunkName="VFSDeleteLayers")
+        try:
+            for entry in list(self.selected_entries):
+                self.remove_layer(entry["widget"])
+        finally:
+            cmds.undoInfo(closeChunk=True)
+        mel.eval("updateLayerEditor();")      # Refresh Maya's own layer editor
+
     def remove_layer(self, widget):
         """
-            There are 5 steps to layer removal:
+            There are 4 steps to layer removal:
             1. Removing all callbacks associated with the layer
-            2. Removing the Maya layer
+            2. Removing the Maya layer (a normal, undoable Maya delete: the native layer editor updates too)
             3. Removing the PySide/VFS layer widget
-            4. Removing the layer info from the _session_cache (the current Maya session's unsaved info)
-            5. Removing the layer info from the Layer Manager
+            4. Removing the layer info from the Layer Manager
+            The layer's settings are kept in the session cache / graveyard on purpose: if the deletion is undone
+            (Ctrl+Z), the layer comes back with its export paths and settings (see resync()).
         """
         # Iterate through layers until the widget info matches the selected widget, if none match, make entry = None
         # Using next() to get the first result that matches and then stop iterating
@@ -238,23 +270,20 @@ class LayerManager:
         uuid = entry["data"].uuid
         layer_name = entry["data"].maya_layer_name
 
+        # Keep ALL of the layer's settings in case the deletion is undone
+        self._graveyard[uuid] = entry["data"].to_dict()
+
         # Remove node callbacks
         self._remove_node_callback(uuid)
 
         # Delete the Maya layer
-        if cmds.objExists(layer_name):
-            cmds.delete(layer_name)
+        with self.busy():
+            if cmds.objExists(layer_name):
+                cmds.delete(layer_name)
 
         # Unparent widget from UI and schedule deletion
         widget.setParent(None)
         widget.deleteLater()
-
-        # Remove from session cache
-        if uuid in _session_cache:
-            del _session_cache[uuid]
-        
-        if uuid in _rgbm_session_cache:
-            del _rgbm_session_cache[uuid]
 
         # Remove it from Layer Manager list (and the selection)
         self.layers.remove(entry)
@@ -378,8 +407,9 @@ class LayerManager:
                     order_b = target_order
                     break
 
-        cmds.setAttr(f"{layer_a}.displayOrder", order_b)
-        cmds.setAttr(f"{layer_b}.displayOrder", order_a)
+        with self.busy():       # The tool's own reorder: the displayOrder callback must not react to it
+            cmds.setAttr(f"{layer_a}.displayOrder", order_b)
+            cmds.setAttr(f"{layer_b}.displayOrder", order_a)
 
         # Reorder in self.layers to match
         self.layers.insert(new_index, self.layers.pop(index))
@@ -388,7 +418,70 @@ class LayerManager:
         from maya import mel
         mel.eval("updateLayerEditor();")
 
-    # ------------ NODE CALLBACKS ------------
+    # ------------ MAYA LAYER CALLBACKS (scene-wide) ------------
+    # Keep the tool in step with the native Maya layer system: layers created / deleted / restored (undo, redo),
+    # renamed and reordered anywhere in Maya. Every one of these only QUEUES a re-sync (see _request_sync).
+
+    def install_callbacks(self):
+        """Register the scene-wide callbacks. Pair every call with remove_callbacks()."""
+        self.remove_callbacks()
+        self._dead = False
+        self._global_callbacks = [
+            om.MDGMessage.addNodeAddedCallback(self._on_layer_node_added, "displayLayer"),      # Also fires when a delete is undone
+            om.MDGMessage.addNodeRemovedCallback(self._on_layer_node_removed, "displayLayer"),  # Also fires when a creation is undone
+            om.MEventMessage.addEventCallback("Undo", self._on_undo_redo),
+            om.MEventMessage.addEventCallback("Redo", self._on_undo_redo),
+        ]
+
+    def remove_callbacks(self):
+        """Remove EVERY callback this manager registered: the scene-wide ones and each layer's own."""
+        self._dead = True
+        for callback_id in self._global_callbacks:
+            try:
+                om.MMessage.removeCallback(callback_id)
+            except RuntimeError:
+                pass    # Already removed
+        self._global_callbacks = []
+        for uuid in list(self._attr_callbacks):
+            self._remove_node_callback(uuid)
+
+    def _on_layer_node_added(self, *args):
+        self._request_sync()
+
+    def _on_layer_node_removed(self, *args):
+        # The node is already going away: never touch it here, just queue the re-sync
+        self._request_sync()
+
+    def _on_undo_redo(self, *args):
+        # Only remembered, the layer callbacks above already queued whatever needs syncing.
+        # Used so that an undo is never "corrected" by the suffix check (that would fight the user's Ctrl+Z)
+        self._undo_serial += 1
+        self._last_undo_time = time.monotonic()
+
+    def _request_sync(self):
+        """Queue ONE re-sync for when Maya is idle. Doing it inside the callback is unsafe (the scene is mid-change)
+        and several events (a delete also renumbers displayOrder) collapse into a single re-sync this way."""
+        if self._busy or self._dead or self._sync_pending:
+            return
+        self._sync_pending = True
+        self._sync_serial = self._undo_serial
+        maya_utils.executeDeferred(self._run_sync)
+
+    def _run_sync(self):
+        self._sync_pending = False
+        if self._dead:
+            return
+        # A change that came from undo / redo is shown as it is: renaming it back to the suffixed name would
+        # create a new undo step and make Ctrl+Z impossible to continue
+        from_undo = (self._undo_serial != self._sync_serial) or (time.monotonic() - self._last_undo_time < 0.5)
+        try:
+            added, removed = self.resync(enforce_suffix=not from_undo)
+            if self.on_layers_changed:
+                self.on_layers_changed(added, removed)
+        except RuntimeError:
+            pass    # Widgets already deleted during tool shutdown / scene switch, safe to ignore
+
+    # ------------ NODE CALLBACKS (one set per layer) ------------
 
     def _attach_node_callback(self, entry):
         data = entry["data"]
@@ -400,7 +493,7 @@ class LayerManager:
 
             attr_cb_id = om.MNodeMessage.addAttributeChangedCallback(
                 node,
-                lambda msg, plug, other, cd: self._on_node_attr_changed(plug, data, entry["widget"])
+                lambda msg, plug, other, cd: self._on_node_attr_changed(msg, plug, data, entry["widget"])
             )
 
             name_cb_id = om.MNodeMessage.addNameChangedCallback(
@@ -414,12 +507,14 @@ class LayerManager:
 
     def _remove_node_callback(self, uuid):
         if uuid in self._attr_callbacks:
-            attr_cb_id, name_cb_id = self._attr_callbacks.pop(uuid)
-            om.MMessage.removeCallback(attr_cb_id)
-            om.MMessage.removeCallback(name_cb_id)
+            for callback_id in self._attr_callbacks.pop(uuid):
+                try:
+                    om.MMessage.removeCallback(callback_id)
+                except RuntimeError:
+                    pass    # Already gone (the node was deleted)
 
-    def _on_node_attr_changed(self, plug, data, widget):
-        if self._creating:
+    def _on_node_attr_changed(self, msg, plug, data, widget):
+        if self._busy:
             return
         try:
             attr_name = plug.partialName()
@@ -441,18 +536,64 @@ class LayerManager:
                 data.color_rgb = self._read_layer_color(data.maya_layer_name)
                 widget.apply_color_styles()
 
+            elif attr_name in ("do", "displayOrder") and (msg & om.MNodeMessage.kAttributeSet):  # Reordered in Maya's layer editor
+                self._request_sync()
+
         except RuntimeError:
             pass  # Widget already deleted during tool shutdown, safe to ignore
 
     def _on_node_renamed(self, node, old_name, data, widget):
-        if self._creating:
+        if self._busy:
             return
         try:
             new_name = om.MFnDependencyNode(node).name()
             data.maya_layer_name = new_name
-            widget.name_edit.setText(new_name)
+            widget.name_edit.setText(display_name(new_name))     # The _LYR suffix is never shown
+            widget.name_edit.setCursorPosition(0)
+
+            # Renamed in Maya's own editor without the suffix (or Maya numbered it: Wall_LYR1): queue a fix
+            if self._can_rename(new_name) and clean_layer_name(new_name) != new_name:
+                self._request_sync()
         except RuntimeError:
             pass  # Widget already deleted during tool shutdown, safe to ignore
+
+    # ------------ LAYER SUFFIX (_LYR) ------------
+
+    def _can_rename(self, name):
+        """Referenced, namespaced and locked layers can't (or shouldn't) be renamed, they are left as they are."""
+        if ":" in name:
+            return False
+        try:
+            if cmds.referenceQuery(name, isNodeReferenced=True):
+                return False
+            if cmds.lockNode(name, q=True, lock=True)[0]:
+                return False
+        except RuntimeError:
+            return False
+        return True
+
+    def _ensure_suffix(self, name):
+        """Rename one layer so it ends in _LYR (Wall -> Wall_LYR, Wall_LYR1 -> Wall1_LYR). Returns its (new) name."""
+        if not self._can_rename(name):
+            return name
+        target = clean_layer_name(name)
+        if target == name:
+            return name
+        try:
+            with self.busy():
+                return cmds.rename(name, target)
+        except RuntimeError:
+            return name
+
+    def _fix_suffixes(self, names):
+        """_ensure_suffix for a list of layer names, as one undo step. Returns the names in the same order."""
+        if not any(self._can_rename(n) and clean_layer_name(n) != n for n in names):
+            return list(names)
+        cmds.undoInfo(openChunk=True, chunkName="VFSLayerSuffix")
+        try:
+            return [self._ensure_suffix(n) for n in names]
+        finally:
+            cmds.undoInfo(closeChunk=True)
 
     def _read_layer_color(self, layer):
         """The layer's color as an RGB 0-1 tuple, or None when it has no custom color.
@@ -527,7 +668,7 @@ class LayerManager:
                 data.rgbm_applied = cached["rgbm_applied"]
             if "rgbm_on_export" in cached:
                 data.rgbm_on_export = cached["rgbm_on_export"]
-            for name in ("baked", "res_mode"):
+            for name in ("baked", "res_mode", "ucx_mode"):
                 if name in cached:
                     setattr(data, name, cached[name])
                 
@@ -580,6 +721,9 @@ class LayerManager:
         # Maya's layer stack is the source of truth
         maya_layers = [l for l in cmds.ls(type="displayLayer") if l != "defaultLayer"]
 
+        # Every layer ends in _LYR: layers from older scenes / created in Maya's own editor are renamed now
+        maya_layers = self._fix_suffixes(maya_layers)
+
         # Sort by displayOrder descending so highest = first in the VFS list
         maya_layers.sort(key=lambda l: cmds.getAttr(f"{l}.displayOrder"), reverse=True)
 
@@ -593,15 +737,23 @@ class LayerManager:
 
         return widgets
 
-    def resync(self):
-        """Make the tool match the layers that actually exist in Maya (after layers were deleted, restored
-        with undo, or otherwise changed outside of this tool):
-            1. rows whose Maya layer is gone are removed (the layer's cached paths are kept in case it comes back)
+    def _saved_for(self, uuid, saved):
+        """Saved data for a layer that has no row: first what the tool remembered when the layer was deleted
+        (undo brings it back exactly as it was), then what the scene's fileInfo says."""
+        return self._graveyard.pop(uuid, None) or saved.get(uuid)
+
+    def resync(self, enforce_suffix=True):
+        """Make the tool match the layers that actually exist in Maya (layers deleted, restored with undo,
+        created, renamed or reordered anywhere in Maya). Runs by itself from the Maya callbacks, and from the Resync button:
+            1. rows whose Maya layer is gone are removed (the layer's settings are kept in case it comes back)
             2. Maya layers that have no row yet get one
             3. every other row re-reads its name, visibility, mode and color from Maya
             4. rows follow Maya's layer order
+        enforce_suffix: also rename layers that don't end in _LYR (never done for changes that came from undo / redo).
         Returns (added layer names, removed layer names)."""
         maya_layers = [l for l in cmds.ls(type="displayLayer") if l != "defaultLayer"]
+        if enforce_suffix:
+            maya_layers = self._fix_suffixes(maya_layers)
         maya_by_uuid = {cmds.ls(l, uuid=True)[0]: l for l in maya_layers}
 
         # 1. Layers deleted in Maya
@@ -611,13 +763,13 @@ class LayerManager:
                 removed.append(entry["data"].maya_layer_name)
                 self._discard_entry(entry)
 
-        # 2. Layers that exist in Maya but not here (data comes from the scene's saved info + session cache)
+        # 2. Layers that exist in Maya but not here
         known = {entry["data"].uuid for entry in self.layers}
         saved = self._read_saved_layers()
         added = []
         for uuid, layer_name in maya_by_uuid.items():
             if uuid not in known:
-                self.layers.append(self._make_entry(layer_name, uuid, saved.get(uuid)))
+                self.layers.append(self._make_entry(layer_name, uuid, self._saved_for(uuid, saved)))
                 added.append(layer_name)
 
         # 3. Everything else: re-read from Maya, re-attach callbacks (a restored node can leave stale ones)
@@ -628,10 +780,7 @@ class LayerManager:
             data.maya_layer_name = maya_by_uuid[data.uuid]
             self._sync_from_maya(data)
             entry["widget"].refresh_from_data()
-            try:
-                self._remove_node_callback(data.uuid)
-            except Exception:
-                pass    # Stale callback ids are fine, we attach fresh ones below
+            self._remove_node_callback(data.uuid)
             self._attach_node_callback(entry)
 
         # 4. Maya's order: highest displayOrder first, like load()
@@ -641,11 +790,9 @@ class LayerManager:
 
     def _discard_entry(self, entry):
         """Drop a row whose Maya layer no longer exists. Unlike remove_layer() this never touches Maya,
-        and keeps the session cache (so the layer's paths come back if the deletion is undone)."""
-        try:
-            self._remove_node_callback(entry["data"].uuid)
-        except Exception:
-            pass    # The node is already gone, its callbacks may be too
+        and keeps the layer's settings (so they come back if the deletion is undone)."""
+        self._graveyard[entry["data"].uuid] = entry["data"].to_dict()
+        self._remove_node_callback(entry["data"].uuid)      # The node is already gone, its callbacks may be too: handled inside
 
         widget = entry["widget"]
         widget.setParent(None)
@@ -665,4 +812,4 @@ class LayerManager:
         data.visibility = cmds.getAttr(f"{layer}.visibility")
         data.display_type = cmds.getAttr(f"{layer}.displayType")
 
-        data.color_rgb = self._read_layer_color(layer)
+        data.color_rgb = self._read_layer_color(layer)

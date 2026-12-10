@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (QWidget, QPushButton, QLineEdit, QHBoxLayout,
 
 from environments.layer_editor.layer_data import VFSLayerData
 from environments.layer_editor.utils import hex_to_rgb, rgb_to_hex, contrast_text_color
-from environments.layer_editor.constants import VISIBLE, HIDDEN, CONFIG_DROPDOWN, FOLDER_OPEN, BUG_REPORT_URL, HELP, BUG_REPORT, DRAG_HANDLE, UNDO, NEUTRAL_ROW_COLOR
+from environments.layer_editor.constants import VISIBLE, HIDDEN, CONFIG_DROPDOWN, FOLDER_OPEN, BUG_REPORT_URL, HELP, BUG_REPORT, DRAG_HANDLE, UNDO, NEUTRAL_ROW_COLOR, LAYER_SUFFIX
+from environments.layer_editor.layer_naming import display_name, safe_node_name, unique_maya_name
 
 # Layer display types and their labels for the cycling button
 LAYER_MODES = ["N", "T", "R"]
@@ -23,6 +24,11 @@ LAYER_MODES = ["N", "T", "R"]
 RES_MODES = ["HL", "H", "L"]
 RES_TOKENS = {"H": "HIGH", "L": "LOW"}            # Used for the matching and for the exported file name
 RES_NAMES = {"H": "High", "L": "Low", "HL": "High-Low (all objects)"}
+
+# Viewport filter for the meshes of a layer (both pipelines). UCX meshes are the ones named UCX_*
+# The button cycles in exactly this order: ALL -> GEO -> UCX -> ALL
+UCX_MODES = ["ALL", "GEO", "UCX"]
+UCX_LABELS = {"ALL": "All", "GEO": "Geo", "UCX": "UCX"}
 
 # Colors of the TLD / BKD tab (fixed, so the text stays readable whatever the layer color is). The HL/H/L button uses the Baked color.
 TILED_TAB_COLOR = "#2E7D32"     # Green
@@ -34,6 +40,8 @@ NAME_MIN_CHARS = 8
 
 EXPORT_BUTTON_WIDTH = 50
 SMALL_BUTTON_WIDTH = 24
+UCX_BUTTON_WIDTH = 28
+ROW_SPACING = 4
 
 # Row heights: just the top row, or with the export settings row open
 COLLAPSED_HEIGHT = 30
@@ -113,7 +121,8 @@ class LayerWidget(QWidget):
     rgbm_path_changed = Signal(str, str)  # uuid, rgbm_export_path
     rgbm_state_changed = Signal(str, bool)  # uuid, rgbm_applied
     rgbm_on_export_changed = Signal(str, bool)  # uuid, rgbm_on_export
-    setting_changed = Signal(str, str, object)  # uuid, field name, value (baked / res_mode, for the session cache)
+    setting_changed = Signal(str, str, object)  # uuid, field name, value (baked / res_mode / ucx_mode, for the session cache)
+    delete_requested = Signal(object)   # "Delete Layer" picked in the context menu
 
     def __init__(self, data: VFSLayerData):
         super().__init__()
@@ -152,6 +161,8 @@ class LayerWidget(QWidget):
             width += EXPORT_BUTTON_WIDTH + spacing
         if self.res_button.isHidden():
             width += SMALL_BUTTON_WIDTH + spacing
+        if self.ucx_button.isHidden():
+            width += UCX_BUTTON_WIDTH + spacing
         margins = self.main_layout.contentsMargins()
         return TAB_WIDTH + margins.left() + margins.right() + width
 
@@ -163,6 +174,7 @@ class LayerWidget(QWidget):
         self.top_row = QWidget()
         self.top_layout = QHBoxLayout(self.top_row)
         self.top_layout.setContentsMargins(0, 0, 0, 0)
+        self.top_layout.setSpacing(ROW_SPACING)
         # Fixed height: opening the export rows must never stretch the buttons of this row
         self.top_row.setFixedHeight(TOP_ROW_HEIGHT)
 
@@ -184,9 +196,10 @@ class LayerWidget(QWidget):
 
         self.color_button = QPushButton()
         self.color_button.setFixedWidth(10)
+        self.color_button.setFixedHeight(20)
         self.color_button.setToolTip("Pick layer color")
 
-        self.name_edit = LayerNameEdit(self.data.maya_layer_name)
+        self.name_edit = LayerNameEdit(self.data.display_name)      # Without the _LYR suffix
         # The name box is the flexible part of the row: it grows to the next element and shrinks first (down to NAME_MIN_CHARS)
         self.name_edit.setMinimumWidth(self.name_edit.fontMetrics().horizontalAdvance("0" * NAME_MIN_CHARS) + 12)
         self.name_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -210,6 +223,14 @@ class LayerWidget(QWidget):
         self.mode_button.setFixedWidth(24)
         self.mode_button.setToolTip("Cycle layer mode: Normal / Template / Reference")
 
+        # Which meshes of the layer are shown in the viewport: All / Geo (no UCX_ meshes) / UCX (only UCX_ meshes)
+        self.ucx_button = QPushButton(UCX_LABELS["ALL"])
+        self.ucx_button.setFixedWidth(UCX_BUTTON_WIDTH)
+        self.ucx_button.setToolTip("Cycle All / Geo / UCX: which meshes are shown in the viewport.\n"
+                                   "All: shows every mesh.\n"
+                                   "Geo: shows only geometry (hides the UCX_ meshes).\n"
+                                   "UCX: shows only the UCX_ meshes.")
+
         self.res_button.setFixedHeight(min(self.mode_button.sizeHint().height(), TOP_ROW_HEIGHT))    # Same height as the other (unstyled) buttons
 
         self.export_toggle = QPushButton(QIcon(CONFIG_DROPDOWN), "")
@@ -227,6 +248,7 @@ class LayerWidget(QWidget):
         self.top_layout.addWidget(self.name_edit, 1)
         self.top_layout.addWidget(self.res_button)
         self.top_layout.addWidget(self.mode_button)
+        self.top_layout.addWidget(self.ucx_button)
         self.top_layout.addWidget(self.export_toggle)
         self.top_layout.addWidget(self.export_button)
 
@@ -248,10 +270,12 @@ class LayerWidget(QWidget):
         self.path_row = QWidget()
         self.path_layout = QHBoxLayout(self.path_row)
         self.path_layout.setContentsMargins(0, 0, 0, 0)
+        self.path_layout.setSpacing(ROW_SPACING)
 
         self.second_path_row = QWidget()
         self.second_path_layout = QHBoxLayout(self.second_path_row)
         self.second_path_layout.setContentsMargins(0, 0, 0, 0)
+        self.second_path_layout.setSpacing(ROW_SPACING)
 
         self.path_button = QPushButton(QIcon(FOLDER_OPEN), "")
         self.path_button.setFixedWidth(24)
@@ -316,6 +340,9 @@ class LayerWidget(QWidget):
         self.visibility_button.setIcon(QIcon(HIDDEN) if not self.data.visibility else QIcon(VISIBLE))
 
         self.mode_button.setText(LAYER_MODES[self.data.display_type])
+        if self.data.ucx_mode not in UCX_MODES:
+            self.data.ucx_mode = "ALL"
+        self.ucx_button.setText(UCX_LABELS[self.data.ucx_mode])
         self.origin_checkbox.setChecked(self.data.use_origin)
 
         if self.data.export_path:
@@ -345,6 +372,7 @@ class LayerWidget(QWidget):
         self.name_edit.editingFinished.connect(self.finish_rename)
         self.visibility_button.toggled.connect(self.on_visibility_changed)
         self.mode_button.clicked.connect(self.cycle_layer_mode)
+        self.ucx_button.clicked.connect(self.cycle_ucx_mode)
         self.export_toggle.toggled.connect(self.toggle_export_row)
         self.export_button.clicked.connect(self.export_layer)
         self.path_button.clicked.connect(self.pick_export_path)
@@ -415,6 +443,8 @@ class LayerWidget(QWidget):
         menu.addAction("Add To Layer", self.add_selection_to_layer)
         menu.addAction("Remove From Layer", self.remove_selection_from_layer)
         menu.addAction("Empty Layer", self.empty_layer)
+        menu.addSeparator()
+        menu.addAction("Delete Layer", lambda: self.delete_requested.emit(self))
         menu.addSeparator()
         menu.addAction("Help", self.open_help)
         menu.addAction("Report A Bug", self.report_bug)
@@ -549,7 +579,7 @@ class LayerWidget(QWidget):
         QMessageBox.warning(
             self,
             "No Objects Found",
-            f"No {names} objects found in layer '{self.data.maya_layer_name}'.\n\n"
+            f"No {names} objects found in layer '{self.data.display_name}'.\n\n"
             f"Looked for {patterns}.\n\n"
             f"Now showing: {RES_NAMES[now_showing]}."
         )
@@ -634,12 +664,38 @@ class LayerWidget(QWidget):
             found.extend(n for n in siblings if self._is_ucx(n) and n not in roots)
         return list(dict.fromkeys(found))
 
-    def _apply_res_visibility(self, mode):
-        """Show only the High / Low part of the layer (or everything for "HL") by setting the objects' visibility.
+    @staticmethod
+    def _set_visibility(node, visible):
+        try:
+            if cmds.getAttr(f"{node}.visibility") != visible:
+                cmds.setAttr(f"{node}.visibility", visible)
+        except RuntimeError:
+            pass    # Locked or connected visibility: leave that one alone
+
+    def _apply_ucx_filter(self, node, ucx_mode):
+        """Geo / UCX filter for one transform: shows or hides its MESH SHAPES (not the transform).
+        Working on the shape is what lets a UCX_ mesh that is a child of a mesh stay visible while its parent mesh is hidden."""
+        shapes = cmds.listRelatives(node, shapes=True, fullPath=True, type="mesh", noIntermediate=True) or []
+        if not shapes:
+            return
+        if ucx_mode == "GEO":
+            show = not self._is_ucx(node)
+        elif ucx_mode == "UCX":
+            show = self._is_ucx(node)
+        else:
+            show = True
+        for shape in shapes:
+            self._set_visibility(shape, show)
+
+    def _apply_res_visibility(self, mode, ucx_mode=None):
+        """Set what the viewport shows for this layer. Two filters work together, a mesh is only visible if it passes both:
+            mode      HL = everything, H = only the HIGH part, L = only the LOW part (and the UCX_ meshes next to it)
+            ucx_mode  ALL = everything, GEO = no UCX_ meshes, UCX = only UCX_ meshes (None = the layer's current one)
         Overrides any visibility the user set on those objects themselves."""
         if not cmds.objExists(self.data.maya_layer_name):
             return
 
+        ucx_mode = ucx_mode or self.data.ucx_mode
         members = self._layer_members()
         nodes = self._layer_nodes(members)
 
@@ -647,23 +703,56 @@ class LayerWidget(QWidget):
             visible = set(nodes)
         else:
             visible = set()
-            for root in self._find_res_roots(mode, members):
+            roots = self._find_res_roots(mode, members)
+            for root in roots:
                 visible.add(root)
                 visible.update(self._descendant_transforms(root))
                 # The groups above a match have to stay visible, or the match would be hidden along with them
                 parts = root.split("|")
                 for i in range(2, len(parts)):
                     visible.add("|".join(parts[:i]))
+            if mode == "L":
+                # The UCX_ meshes next to the _low pieces belong to the LOW (they are exported with it)
+                for ucx in self._sibling_ucx(roots, members):
+                    visible.add(ucx)
+                    visible.update(self._descendant_transforms(ucx))
 
-        cmds.undoInfo(openChunk=True, chunkName="VFSHighLowMode")
+        cmds.undoInfo(openChunk=True, chunkName="VFSLayerViewFilter")
         try:
             for node in nodes:
-                try:
-                    cmds.setAttr(f"{node}.visibility", node in visible)
-                except RuntimeError:
-                    pass    # Locked or connected visibility: leave that one alone
+                self._set_visibility(node, node in visible)
+                self._apply_ucx_filter(node, ucx_mode)
         finally:
             cmds.undoInfo(closeChunk=True)
+
+    # ------------ ALL / GEO / UCX FILTER ------------
+
+    def cycle_ucx_mode(self):
+        """ALL -> GEO -> UCX -> ALL"""
+        current = self.data.ucx_mode if self.data.ucx_mode in UCX_MODES else "ALL"
+        next_mode = UCX_MODES[(UCX_MODES.index(current) + 1) % len(UCX_MODES)]
+
+        # Nothing to show in UCX mode: tell the user and skip it, going on to All instead
+        if next_mode == "UCX" and not self._layer_has_ucx():
+            QMessageBox.warning(
+                self,
+                "No UCX Meshes Found",
+                f"No UCX meshes were detected in layer '{self.data.display_name}'.\n\n"
+                f"Looked for meshes named UCX_*.\n\n"
+                f"Now showing: All."
+            )
+            next_mode = UCX_MODES[(UCX_MODES.index(next_mode) + 1) % len(UCX_MODES)]     # ALL
+
+        self._set_ucx_mode(next_mode)
+
+    def _set_ucx_mode(self, mode):
+        self.data.ucx_mode = mode
+        self.ucx_button.setText(UCX_LABELS[mode])
+        self._apply_res_visibility(self.data.res_mode, mode)
+        self.setting_changed.emit(self.data.uuid, "ucx_mode", mode)
+
+    def _layer_has_ucx(self):
+        return any(self._is_ucx(n) and self._has_geometry(n) for n in self._layer_nodes())
 
     def apply_template_value(self, name, value):
         """Set one setting on this layer from the TEMPLATE LAYER: data, Maya node and UI."""
@@ -728,21 +817,35 @@ class LayerWidget(QWidget):
         anything back to Maya. Used by the resync button."""
         d = self.data
         if self.name_edit.isReadOnly():     # Don't overwrite a name that is being typed
-            self.name_edit.setText(d.maya_layer_name)
+            self.name_edit.setText(d.display_name)
             self.name_edit.setCursorPosition(0)
         self.visibility_button.blockSignals(True)
         self.visibility_button.setChecked(not d.visibility)
         self.visibility_button.blockSignals(False)
         self.visibility_button.setIcon(QIcon(VISIBLE) if d.visibility else QIcon(HIDDEN))
         self.mode_button.setText(LAYER_MODES[d.display_type])
+        self.ucx_button.setText(UCX_LABELS.get(d.ucx_mode, UCX_LABELS["ALL"]))
         self.apply_color_styles()
 
     def rename_layer(self):
-        new_name = self.name_edit.text()
-        if not cmds.objExists(self.data.maya_layer_name):
+        """Rename the Maya layer from the name box. The box never shows the _LYR suffix: it is added here.
+        If the name is already taken the number goes before the suffix (Wall -> Wall1_LYR), and the box shows the result."""
+        layer = self.data.maya_layer_name
+        if not cmds.objExists(layer):
             return
-        new_layer_name = cmds.rename(self.data.maya_layer_name, new_name)
-        self.data.maya_layer_name = new_layer_name
+
+        typed = safe_node_name(self.name_edit.text())
+        if typed.endswith(LAYER_SUFFIX):
+            typed = typed[:-len(LAYER_SUFFIX)]      # Typed it themselves: don't double it
+
+        current = display_name(layer)
+        if typed and typed != current:
+            layer = cmds.rename(layer, unique_maya_name(typed, exclude=layer))
+            self.data.maya_layer_name = layer
+
+        # Empty / unchanged / adjusted names: always show the real result
+        self.name_edit.setText(display_name(layer))
+        self.name_edit.setCursorPosition(0)
 
     # ------------ CONTEXT MENU ACTIONS ------------
 
@@ -813,7 +916,7 @@ class LayerWidget(QWidget):
         confirm = QMessageBox.question(
             self,
             "Empty Layer",
-            f"Remove all {len(members)} object(s) from {self.data.maya_layer_name}?",
+            f"Remove all {len(members)} object(s) from {self.data.display_name}?",
             QMessageBox.Yes | QMessageBox.No
         )
         if confirm == QMessageBox.Yes:
@@ -1201,7 +1304,7 @@ class LayerWidget(QWidget):
             L  -> LOW with UCX to Engine (named after the layer), LOW without UCX to Baking (only if a Baking path is set)
         The Engine LOW takes the UCX_ meshes that sit next to the _low pieces in the same group, as well as any nested inside them.
         The second value returned is the list of High / Low parts that were wanted but have no objects."""
-        name = self.data.maya_layer_name
+        name = self.data.display_name      # File names never have the _LYR suffix
         if not self.data.baked:
             return [(name, list(members), self.data.export_path, True)], []
 
@@ -1250,6 +1353,66 @@ class LayerWidget(QWidget):
         problem = self._path_check()
         return problem[0] if problem else None
 
+    # ------------ BAKED: PREPARE THE LOW MESHES ------------
+
+    def _low_meshes(self, members):
+        """Every mesh (transform) that is part of this layer's LOW, UCX_ meshes excluded."""
+        meshes = []
+        for root in self._find_res_roots("L", members):
+            for node in [root] + self._descendant_transforms(root):
+                if self._is_ucx(node):
+                    continue
+                if cmds.listRelatives(node, shapes=True, type="mesh", fullPath=True, noIntermediate=True):
+                    meshes.append(node)
+        return list(dict.fromkeys(meshes))
+
+    def _prepare_low_meshes(self, members):
+        """Last step before the final BKD export, on every _low mesh (UCX_ meshes are left alone):
+            1. Soften/Harden Edges following Texture Borders (polyUVBorderHard)
+            2. Delete history (bakePartialHistory: the non-deformer history is deleted but deformers, such as skin clusters, are kept)
+        The deleted history is permanent (not undone after the export). Transforms are NOT frozen: offsets stay.
+        Returns None if all went well, otherwise the message to abort the export with."""
+        if self.data.res_mode not in ("HL", "L"):
+            return None     # Only the HIGH is exported: no LOW to prepare
+        meshes = self._low_meshes(members)
+        if not meshes:
+            return None
+
+        failed = []
+        previous_selection = cmds.ls(selection=True)
+        cmds.undoInfo(openChunk=True, chunkName="VFSPrepareLowMeshes")
+        try:
+            for mesh in meshes:
+                try:
+                    cmds.select(mesh, replace=True)
+                    mel.eval("polyUVBorderHard")
+                except RuntimeError as error:
+                    lines = str(error).strip().splitlines()
+                    failed.append((self._short_name(mesh), lines[0] if lines else "unknown error"))
+
+            if len(failed) == len(meshes):
+                return (f"Soften/Harden Edges (Texture Borders) failed on every _low mesh of layer {self.data.display_name}, "
+                        f"so no files were exported.\n\n{failed[0][0]}: {failed[0][1]}")
+
+            try:
+                cmds.bakePartialHistory([m for m in meshes if cmds.objExists(m)], prePostDeformers=True)
+            except RuntimeError as error:
+                return f"Deleting history (bakePartialHistory) on the _low meshes failed, so no files were exported.\n\n{error}"
+        finally:
+            cmds.undoInfo(closeChunk=True)
+            if previous_selection:
+                cmds.select(previous_selection, replace=True)
+            else:
+                cmds.select(clear=True)
+
+        if failed:
+            self._warn(
+                "Soften/Harden Failed",
+                "Soften/Harden Edges (Texture Borders) failed on these _low meshes. They were exported anyway:\n\n" +
+                "\n".join(f"{name}: {reason}" for name, reason in failed)
+            )
+        return None
+
     def _detach_ucx(self, nodes):
         """Temporarily move every UCX mesh nested under `nodes` to the world so it isn't exported with them.
         Returns what _reattach_ucx needs to put them back."""
@@ -1297,7 +1460,7 @@ class LayerWidget(QWidget):
             QMessageBox.warning(self, title, message)
         else:
             self._report.append({
-                "layer": self.data.maya_layer_name,
+                "layer": self.data.display_name,
                 "title": title,
                 "message": message,
                 "fatal": fatal,
@@ -1332,7 +1495,7 @@ class LayerWidget(QWidget):
         members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
         members = [obj for obj in members if cmds.nodeType(obj) == "transform"]
         if not members:
-            return self._fail("Export Failed", f"No objects found in layer {self.data.maya_layer_name}.")
+            return self._fail("Export Failed", f"No objects found in layer {self.data.display_name}.")
 
         # Work out what to export up front, so a missing High / Low part stops the export before anything in the scene is touched
         jobs, missing = self._export_jobs(members)
@@ -1340,7 +1503,7 @@ class LayerWidget(QWidget):
             looked_for = " and ".join(f"groups named *_{t} / objects named *_{t.lower()}" for t in missing)
             return self._fail(
                 "Export Failed",
-                f"No {' or '.join(missing)} objects found in layer {self.data.maya_layer_name}.\n\n"
+                f"No {' or '.join(missing)} objects found in layer {self.data.display_name}.\n\n"
                 f"Looked for {looked_for}."
             )
 
@@ -1348,7 +1511,13 @@ class LayerWidget(QWidget):
         original_positions = self._move_to_origin(members) if self.data.use_origin else {}
 
         rgbm_ran = False
+        ucx_view_reset = False
         try:
+            # The All / Geo / UCX button only hides shapes in the viewport: everything is shown while exporting
+            if self.data.ucx_mode != "ALL":
+                self._apply_res_visibility(self.data.res_mode, "ALL")
+                ucx_view_reset = True
+
             if run_rgbm:
                 rgbm_result = self._run_rgbm(members)
                 
@@ -1372,11 +1541,11 @@ class LayerWidget(QWidget):
                 if not rgbm_export_members:
                     return self._fail(
                         "Export Failed",
-                        f"No non-UCX objects found in layer {self.data.maya_layer_name} for RGBm export."
+                        f"No non-UCX objects found in layer {self.data.display_name} for RGBm export."
                     )
 
                 # Rename shared RGBm mat to M_<LayerName> for the RGBm export
-                target_material_name = f"M_{self.data.maya_layer_name}"
+                target_material_name = f"M_{self.data.display_name}"
                 exported_material_name = None
                 if cmds.objExists(RGBM_SHARED_MATERIAL):
                     exported_material_name = cmds.rename(RGBM_SHARED_MATERIAL, target_material_name)
@@ -1412,7 +1581,7 @@ class LayerWidget(QWidget):
                         detached_ucx[new_path] = (original_parent, original_short_name)
 
 
-                    rgbm_export_path = f"{rgbm_folder}/{self.data.maya_layer_name}_RGBm.fbx"
+                    rgbm_export_path = f"{rgbm_folder}/{self.data.display_name}_RGBm.fbx"
                     try:
                         cmds.select(rgbm_export_members)
                         cmds.file(rgbm_export_path, force=True, options="v=0;smoothingGroups=1", type="FBX export", exportSelected=True)
@@ -1448,6 +1617,12 @@ class LayerWidget(QWidget):
                         cmds.makeIdentity(existing_transforms, apply=True, translate=True, rotate=True, scale=True, normal=False)
                         cmds.delete(existing_transforms, constructionHistory=True)
 
+            # BKD only: every _low mesh gets Soften/Harden (Texture Borders) and its history deleted before the final export
+            if self.data.baked:
+                prepare_error = self._prepare_low_meshes(members)
+                if prepare_error:
+                    return self._fail("Export Aborted", prepare_error)
+
             # Regular export (Baked: Engine / Baking files, see _export_jobs)
             exported_names = []
             for export_name, nodes, folder, with_ucx in jobs:
@@ -1476,12 +1651,17 @@ class LayerWidget(QWidget):
             if missing:
                 self._warn(
                     "Partial Export",
-                    f"No {' or '.join(missing)} objects found in layer {self.data.maya_layer_name}, "
+                    f"No {' or '.join(missing)} objects found in layer {self.data.display_name}, "
                     f"so only {' and '.join(n + '.fbx' for n in exported_names)} was exported."
                 )
             return True
 
         finally:
+            if ucx_view_reset:
+                try:
+                    self._apply_res_visibility(self.data.res_mode)      # Back to the layer's All / Geo / UCX view
+                except RuntimeError:
+                    pass
             if original_positions:
                 self._restore_positions(original_positions)
             if previous_selection:
@@ -1581,4 +1761,4 @@ class LayerWidget(QWidget):
     def mouseMoveEvent(self, e):
         if e.buttons() == Qt.LeftButton:
             drag = QDrag(self)
-            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder
+            drag.exec(Qt.MoveAction)  # TODO: Implement drag-to-reorder
