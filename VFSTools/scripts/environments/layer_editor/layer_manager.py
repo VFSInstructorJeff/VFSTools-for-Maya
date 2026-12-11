@@ -668,7 +668,7 @@ class LayerManager:
                 data.rgbm_applied = cached["rgbm_applied"]
             if "rgbm_on_export" in cached:
                 data.rgbm_on_export = cached["rgbm_on_export"]
-            for name in ("baked", "res_mode", "ucx_mode"):
+            for name in ("baked", "res_mode", "ucx_mode", "bake_test"):
                 if name in cached:
                     setattr(data, name, cached[name])
                 

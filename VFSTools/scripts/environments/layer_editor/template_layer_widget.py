@@ -15,6 +15,8 @@ from environments.layer_editor.constants import VISIBLE, HIDDEN, TEMPLATE_LAYER_
 
 class TemplateLayerWidget(LayerWidget):
 
+    IS_TEMPLATE = True
+
     value_set = Signal(str, object)     # The user changed a setting: field name, new value
     reset_requested = Signal()          # The user asked to clear the template (still needs Apply)
 
@@ -73,9 +75,7 @@ class TemplateLayerWidget(LayerWidget):
             self.mode_button.setText(LAYER_MODES[d.display_type])
             self.origin_checkbox.setChecked(d.use_origin)
             self.rgbm_checkbox.setChecked(d.rgbm_on_export)
-            self.path_edit.setText(d.export_path)
-            self.rgbm_path_edit.setText(d.rgbm_export_path)
-            self.baking_path_edit.setText(d.baking_export_path)
+            # (The path boxes are filled in by _refresh_mode_ui -> _refresh_path_view)
             if d.export_path or d.rgbm_export_path or d.baking_export_path or d.rgbm_on_export:
                 self.export_toggle.setChecked(True)
             self.apply_color_styles()
@@ -123,6 +123,10 @@ class TemplateLayerWidget(LayerWidget):
         self._emit_value("baked", baked)
         self._emit_value("res_mode", "HL")
 
+    def toggle_bake_mode(self):
+        # The template has no layer contents, so there is nothing to confirm
+        self.set_baked(not self.data.baked)
+
     def cycle_ucx_mode(self):
         pass  # The All / Geo / UCX view belongs to real layers, not to the template
 
@@ -153,7 +157,7 @@ class TemplateLayerWidget(LayerWidget):
         )
         if path:
             self.data.export_path = path
-            self.path_edit.setText(path)
+            self._refresh_path_view()
             self._emit_value("export_path", path)
 
     def pick_second_path(self):
@@ -161,13 +165,13 @@ class TemplateLayerWidget(LayerWidget):
             path = QFileDialog.getExistingDirectory(self, "Select Template Baking Export Folder", self.data.baking_export_path or "")
             if path:
                 self.data.baking_export_path = path
-                self.baking_path_edit.setText(path)
+                self._refresh_path_view()
                 self._emit_value("baking_export_path", path)
         else:
             path = QFileDialog.getExistingDirectory(self, "Select Template RGBm Export Folder", self.data.rgbm_export_path or "")
             if path:
                 self.data.rgbm_export_path = path
-                self.rgbm_path_edit.setText(path)
+                self._refresh_path_view()
                 self._emit_value("rgbm_export_path", path)
 
     def start_rename(self):

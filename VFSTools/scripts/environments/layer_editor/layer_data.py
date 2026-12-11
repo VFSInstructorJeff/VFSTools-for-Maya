@@ -35,6 +35,9 @@ class VFSLayerData:
     # Viewport filter, both pipelines: "ALL" (every mesh), "GEO" (only geometry, no UCX_ meshes) or "UCX" (only UCX_ meshes)
     ucx_mode: str = "ALL"
 
+    # Baked only: when on, Export unwraps + lays out the UVs of the _low meshes and writes ONLY to the Baking folder (no Engine export)
+    bake_test: bool = False
+
     # ------------ FUNCTIONS ------------
 
     @property

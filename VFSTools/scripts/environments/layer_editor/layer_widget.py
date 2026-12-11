@@ -52,6 +52,14 @@ TOP_ROW_HEIGHT = COLLAPSED_HEIGHT - 8     # The top row always has this height (
 RGBM_SHARED_MATERIAL = "M_RGBm_shared"
 OLD_SHARED_MATERIAL = "M_LEGC_shared"      # Name used before the rename; scenes that still have it get it renamed (see _get_or_create_rgbm_material)
 
+# ---- LAYOUT SETTINGS (adjust here if needed) ----
+LAYOUT_RESOLUTION = 256
+# Spacing and Margin are Shell Padding or Tile Padding divided by Map Size (in this case, 8/2048 = 0.00390625)
+LAYOUT_SHELL_SPACING = 0.00390625
+LAYOUT_TILE_MARGIN = 0.00390625 
+LAYOUT_MUTATIONS = 1
+LAYOUT_SCALE = 1
+
 # ------------ BAKED / TILED TAB ------------
 # A small lateral tab on the far left of the row. The text is drawn sideways (QPushButton can't rotate its own text).
 
@@ -113,6 +121,8 @@ class LayerNameEdit(QLineEdit):
 # ------------ LAYER WIDGET CLASS ------------
 
 class LayerWidget(QWidget):
+
+    IS_TEMPLATE = False     # The TEMPLATE row sets this to True (it has no Bake Test checkbox, no layer contents)
 
     # ------------ SIGNALS ------------
     selected = Signal(object)           # Emitted when the layer is selected
@@ -301,6 +311,13 @@ class LayerWidget(QWidget):
         self.baking_path_edit.setToolTip("Baking export path")
         self.baking_path_edit.setVisible(False)
 
+        self.bake_test_checkbox = QCheckBox("Bake Test")
+        self.bake_test_checkbox.setToolTip(
+            "Bake Test (Baked only): on Export, the _low meshes get an automatic UV unwrap and layout,\n"
+            "and are exported ONLY to the Baking export path (nothing is sent to the Engine path)."
+        )
+        self.bake_test_checkbox.setVisible(False)
+
         self.rgbm_checkbox = QCheckBox("RGBm")
         self.rgbm_checkbox.setToolTip("Run RGB Mask UV operation on export")
 
@@ -319,6 +336,7 @@ class LayerWidget(QWidget):
         self.second_path_layout.addWidget(self.second_path_button)
         self.second_path_layout.addWidget(self.rgbm_path_edit)
         self.second_path_layout.addWidget(self.baking_path_edit)
+        self.second_path_layout.addWidget(self.bake_test_checkbox)
         self.second_path_layout.addWidget(self.rgbm_checkbox)
         self.second_path_layout.addWidget(self.rgbm_undo_button)
         self.second_path_layout.addWidget(self.rgbm_undo_label)
@@ -345,16 +363,12 @@ class LayerWidget(QWidget):
         self.ucx_button.setText(UCX_LABELS[self.data.ucx_mode])
         self.origin_checkbox.setChecked(self.data.use_origin)
 
+        # (The path boxes are filled in by _refresh_path_view, called from _refresh_mode_ui below)
         if self.data.export_path:
-            self.path_edit.setText(self.data.export_path)
             self.export_toggle.setChecked(True)
             self.toggle_export_row(True)
 
-        if self.data.rgbm_export_path:
-            self.rgbm_path_edit.setText(self.data.rgbm_export_path)
-
-        if self.data.baking_export_path:
-            self.baking_path_edit.setText(self.data.baking_export_path)
+        self.bake_test_checkbox.setChecked(self.data.bake_test)
 
         # Signals aren't connected yet, so this doesn't trigger on_rgbm_toggled
         self.rgbm_checkbox.setChecked(self.data.rgbm_on_export)
@@ -379,6 +393,7 @@ class LayerWidget(QWidget):
         self.second_path_button.clicked.connect(self.pick_second_path)
         self.origin_checkbox.toggled.connect(self.on_origin_changed)
         self.rgbm_checkbox.toggled.connect(self.on_rgbm_toggled)
+        self.bake_test_checkbox.toggled.connect(self.on_bake_test_toggled)
         self.rgbm_undo_button.clicked.connect(self.undo_rgbm)
         self.mode_tab.clicked.connect(self.toggle_bake_mode)
         self.res_button.clicked.connect(self.cycle_res_mode)
@@ -472,6 +487,23 @@ class LayerWidget(QWidget):
         # RGBm only belongs to the Tiled pipeline: Baked layers never run it
         return self.rgbm_checkbox.isChecked() and not self.data.rgbm_applied and not self.data.baked
 
+    def on_bake_test_toggled(self, checked):
+        self.data.bake_test = checked
+        self.setting_changed.emit(self.data.uuid, "bake_test", checked)
+
+    @staticmethod
+    def _short_path(path):
+        """Only the last folder of the path, shown as ".../Folder"."""
+        name = Path(path).name
+        return f".../{name}" if name else path      # A drive / root has no folder name: show it whole
+
+    @classmethod
+    def _show_path(cls, edit, path, default_tooltip):
+        """Show the last folder in the box. The tooltip is the full path, or the usual tooltip while no path is set."""
+        edit.setText(cls._short_path(path) if path else "")
+        edit.setToolTip(path if path else default_tooltip)
+        edit.setCursorPosition(0)
+
     def _refresh_path_view(self):
         # Row 1 is always the same box. Row 2 is the RGBm path in Tiled and the Baking path in Baked.
         # (Placeholders are set here too, since row 1 is the regular path in Tiled and the Engine path in Baked.)
@@ -480,7 +512,9 @@ class LayerWidget(QWidget):
         self.baking_path_edit.setVisible(baked)
 
         self.path_edit.setPlaceholderText("No Engine export path set")
-        self.path_edit.setToolTip("Engine export path")
+        self._show_path(self.path_edit, self.data.export_path, "Engine export path")
+        self._show_path(self.rgbm_path_edit, self.data.rgbm_export_path, "RGBm export path")
+        self._show_path(self.baking_path_edit, self.data.baking_export_path, "Baking export path")
         self.path_button.setToolTip("Set Engine export folder")
         self.second_path_button.setToolTip("Set Baking export folder" if baked else "Set RGBm export folder")
 
@@ -516,12 +550,31 @@ class LayerWidget(QWidget):
         self.mode_tab.set_baked(baked)
         self.res_button.setVisible(baked)
         self.res_button.setText(self.data.res_mode)
+        self.bake_test_checkbox.setVisible(baked and not self.IS_TEMPLATE)
         self.rgbm_checkbox.setVisible(not baked and not self.data.rgbm_applied)
         self.rgbm_undo_button.setVisible(rgbm_undo_visible)
         self.rgbm_undo_label.setVisible(rgbm_undo_visible)
         self._refresh_path_view()
 
+    def _has_layer_content(self):
+        """True if anything has been added to this layer's Maya layer."""
+        name = self.data.maya_layer_name
+        return bool(name) and cmds.objExists(name) and bool(self._layer_members())
+
     def toggle_bake_mode(self):
+        """The BKD / TLD tab was clicked. Only asks for confirmation if the layer already has objects in it."""
+        if self._has_layer_content():
+            current, target = ("Baked (BKD)", "Tiled (TLD)") if self.data.baked else ("Tiled (TLD)", "Baked (BKD)")
+            answer = QMessageBox.question(
+                self,
+                "Switch Workflow",
+                f"Layer '{self.data.display_name}' already has objects in it.\n\n"
+                f"Switch this layer from {current} to {target}?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No
+            )
+            if answer != QMessageBox.Yes:
+                return
         self.set_baked(not self.data.baked)
 
     def set_baked(self, baked):
@@ -785,17 +838,17 @@ class LayerWidget(QWidget):
 
         elif name == "export_path":
             self.data.export_path = value
-            self.path_edit.setText(value)
+            self._refresh_path_view()
             self.path_changed.emit(self.data.uuid, value)
 
         elif name == "rgbm_export_path":
             self.data.rgbm_export_path = value
-            self.rgbm_path_edit.setText(value)
+            self._refresh_path_view()
             self.rgbm_path_changed.emit(self.data.uuid, value)
 
         elif name == "baking_export_path":
             self.data.baking_export_path = value
-            self.baking_path_edit.setText(value)
+            self._refresh_path_view()
             self.baking_path_changed.emit(self.data.uuid, value)
 
         elif name == "rgbm_on_export":
@@ -940,7 +993,7 @@ class LayerWidget(QWidget):
         )
         if path:
             self.data.export_path = path
-            self.path_edit.setText(path)
+            self._refresh_path_view()
             self.path_changed.emit(self.data.uuid, path)
 
     def pick_second_path(self):
@@ -949,13 +1002,13 @@ class LayerWidget(QWidget):
             path = QFileDialog.getExistingDirectory(self, "Select Baking Export Folder", self.data.baking_export_path or "")
             if path:
                 self.data.baking_export_path = path
-                self.baking_path_edit.setText(path)
+                self._refresh_path_view()
                 self.baking_path_changed.emit(self.data.uuid, path)
         else:
             path = QFileDialog.getExistingDirectory(self, "Select RGBm Export Folder", self.data.rgbm_export_path or "")
             if path:
                 self.data.rgbm_export_path = path
-                self.rgbm_path_edit.setText(path)
+                self._refresh_path_view()
                 self.rgbm_path_changed.emit(self.data.uuid, path)
 
     # ------------ EXPORT HELPERS ------------
@@ -1308,6 +1361,13 @@ class LayerWidget(QWidget):
         if not self.data.baked:
             return [(name, list(members), self.data.export_path, True)], []
 
+        if self.data.bake_test:
+            # Bake Test: only the LOW, without UCX, only to the Baking folder. The HL / H / L button doesn't matter here.
+            low_roots = self._find_res_roots("L", members)
+            if not low_roots:
+                return [], ["LOW"]
+            return [(f"{name}_LOW", low_roots, self.data.baking_export_path, False)], []
+
         res = self.data.res_mode
         low_roots = self._find_res_roots("L", members) if res in ("HL", "L") else []
         high_roots = self._find_res_roots("H", members) if res in ("HL", "H") else []
@@ -1344,6 +1404,9 @@ class LayerWidget(QWidget):
         if not self.data.baked:
             return check("export", self.data.export_path, True)
 
+        if self.data.bake_test:
+            return check("Baking", self.data.baking_export_path, True)     # Bake Test never touches the Engine folder
+
         res = self.data.res_mode
         return (check("Engine", self.data.export_path, res in ("HL", "L"))
                 or check("Baking", self.data.baking_export_path, res in ("HL", "H")))
@@ -1366,14 +1429,56 @@ class LayerWidget(QWidget):
                     meshes.append(node)
         return list(dict.fromkeys(meshes))
 
-    def _prepare_low_meshes(self, members):
+    def _unwrap_low_meshes(self, members):
+        """Bake Test: automatic UV unwrap (Automatic Mapping) on every _low mesh, then ONE u3dLayout (same settings as the
+        RGBm layout) for all of them together, so their shells share the 0-1 space. UCX_ meshes are left alone.
+        Replaces the UVs of the current UV set. Returns None if all went well, otherwise the message to abort the export with."""
+        meshes = self._low_meshes(members)
+        if not meshes:
+            return f"No _low meshes found in layer {self.data.display_name} for the Bake Test, so no files were exported."
+
+        unwrapped, failed = [], []
+        for mesh in meshes:
+            try:
+                cmds.polyAutoProjection(f"{mesh}.f[*]", layout=0, planes=6, optimize=1,
+                                        insertBeforeDeformers=True, scaleMode=1, percentageSpace=0.2)
+                unwrapped.append(mesh)
+            except RuntimeError as error:
+                lines = str(error).strip().splitlines()
+                failed.append((self._short_name(mesh), lines[0] if lines else "unknown error"))
+
+        if not unwrapped:
+            return (f"The automatic UV unwrap failed on every _low mesh of layer {self.data.display_name}, "
+                    f"so no files were exported.\n\n{failed[0][0]}: {failed[0][1]}")
+
+        try:
+            cmds.select(unwrapped, replace=True)
+            cmds.u3dLayout(unwrapped,
+                           scl=LAYOUT_SCALE,
+                           resolution=LAYOUT_RESOLUTION,
+                           shellSpacing=LAYOUT_SHELL_SPACING,
+                           tileMargin=LAYOUT_TILE_MARGIN,
+                           mutations=LAYOUT_MUTATIONS,
+                           box=(0, 1, 0, 1))
+        except RuntimeError as error:
+            return f"The UV layout (u3dLayout) failed on the _low meshes, so no files were exported.\n\n{error}"
+
+        if failed:
+            self._warn(
+                "UV Unwrap Failed",
+                "The automatic UV unwrap failed on these _low meshes. They were exported anyway:\n\n" +
+                "\n".join(f"{name}: {reason}" for name, reason in failed)
+            )
+        return None
+
+    def _prepare_low_meshes(self, members, force=False):
         """Last step before the final BKD export, on every _low mesh (UCX_ meshes are left alone):
             1. Soften/Harden Edges following Texture Borders (polyUVBorderHard)
             2. Delete history (bakePartialHistory: the non-deformer history is deleted but deformers, such as skin clusters, are kept)
         The deleted history is permanent (not undone after the export). Transforms are NOT frozen: offsets stay.
         Returns None if all went well, otherwise the message to abort the export with."""
-        if self.data.res_mode not in ("HL", "L"):
-            return None     # Only the HIGH is exported: no LOW to prepare
+        if not force and self.data.res_mode not in ("HL", "L"):
+            return None     # Only the HIGH is exported: no LOW to prepare (force: Bake Test, which always exports the LOW)
         meshes = self._low_meshes(members)
         if not meshes:
             return None
@@ -1478,6 +1583,7 @@ class LayerWidget(QWidget):
             self._report = None
 
     def _export_layer(self, rgbm_mode):
+        bake_test = self.data.baked and self.data.bake_test     # Bake Test only exists in Baked
         run_rgbm = self._should_run_rgbm() and rgbm_mode != "skip"
         rgbm_folder = self.data.export_path if rgbm_mode == "use_regular_path" else self.data.rgbm_export_path
 
@@ -1512,10 +1618,12 @@ class LayerWidget(QWidget):
 
         rgbm_ran = False
         ucx_view_reset = False
+        bake_chunk_open = False
         try:
             # The All / Geo / UCX button only hides shapes in the viewport: everything is shown while exporting
-            if self.data.ucx_mode != "ALL":
-                self._apply_res_visibility(self.data.res_mode, "ALL")
+            # (Bake Test exports the LOW, so it must be visible even if the layer is on High only)
+            if self.data.ucx_mode != "ALL" or (bake_test and self.data.res_mode == "H"):
+                self._apply_res_visibility("L" if bake_test else self.data.res_mode, "ALL")
                 ucx_view_reset = True
 
             if run_rgbm:
@@ -1619,7 +1727,14 @@ class LayerWidget(QWidget):
 
             # BKD only: every _low mesh gets Soften/Harden (Texture Borders) and its history deleted before the final export
             if self.data.baked:
-                prepare_error = self._prepare_low_meshes(members)
+                if bake_test:
+                    # Unwrap + layout + prepare are one undo step, so Ctrl+Z brings back the original UVs
+                    cmds.undoInfo(openChunk=True, chunkName="VFSBakeTest")
+                    bake_chunk_open = True
+                    unwrap_error = self._unwrap_low_meshes(members)
+                    if unwrap_error:
+                        return self._fail("Export Aborted", unwrap_error)
+                prepare_error = self._prepare_low_meshes(members, force=bake_test)
                 if prepare_error:
                     return self._fail("Export Aborted", prepare_error)
 
@@ -1640,7 +1755,9 @@ class LayerWidget(QWidget):
             exported_names = list(dict.fromkeys(exported_names))     # LOW can be written to two folders: name it once
 
             if self._report is None:    # Batch exports show one summary at the end instead
-                if rgbm_ran:
+                if bake_test:
+                    cmds.inViewMessage(amg=f"Bake Test: {exported_names[0]} FBX file exported to the Baking folder <hl>successfully</hl>.", pos='topCenter', fade=True)
+                elif rgbm_ran:
                     cmds.inViewMessage(amg="RGBm and Regular FBX files exported <hl>successfully</hl>.", pos='topCenter', fade=True)
                 elif len(exported_names) == 1:
                     cmds.inViewMessage(amg=f"{exported_names[0]} FBX file exported <hl>successfully</hl>.", pos='topCenter', fade=True)
@@ -1657,6 +1774,8 @@ class LayerWidget(QWidget):
             return True
 
         finally:
+            if bake_chunk_open:
+                cmds.undoInfo(closeChunk=True)
             if ucx_view_reset:
                 try:
                     self._apply_res_visibility(self.data.res_mode)      # Back to the layer's All / Geo / UCX view
@@ -1745,6 +1864,7 @@ class LayerWidget(QWidget):
         checkbox_style = f"QCheckBox {{ color: #ffffff; {checkbox_backing} }}"
         self.origin_checkbox.setStyleSheet(checkbox_style)
         self.rgbm_checkbox.setStyleSheet(checkbox_style)
+        self.bake_test_checkbox.setStyleSheet(checkbox_style)
 
         self.setStyleSheet(f"""
             {cls} {{
