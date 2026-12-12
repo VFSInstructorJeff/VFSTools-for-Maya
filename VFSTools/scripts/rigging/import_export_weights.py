@@ -942,49 +942,68 @@ def _install_footer_tooltips():
     import maya.OpenMayaUI as omui
 
     try:
-        from PySide6 import QtCore, QtWidgets
+        from PySide6 import QtCore, QtGui, QtWidgets
         import shiboken6
 
         wrap_instance = shiboken6.wrapInstance
     except ImportError:
-        from PySide2 import QtCore, QtWidgets
+        from PySide2 import QtCore, QtGui, QtWidgets
         import shiboken2
 
         wrap_instance = shiboken2.wrapInstance
 
     class FooterTooltipFilter(QtCore.QObject):
-        def __init__(self, widget, tooltip_html, always_enabled, icon_control=None):
+        def __init__(self, widget, tooltip_html, always_enabled):
             super(FooterTooltipFilter, self).__init__(widget)
             self.widget = widget
             self.tooltip_html = tooltip_html
             self.always_enabled = always_enabled
-            self.icon_control = icon_control
+
+        def cursor_is_over_widget(self):
+            cursor_position = self.widget.mapFromGlobal(QtGui.QCursor.pos())
+            return self.widget.rect().contains(cursor_position)
+
+        def show_tooltip_if_hovered(self):
+            if not self.tooltip_html or not self.cursor_is_over_widget():
+                return
+            if not (self.always_enabled or _tooltips_enabled()):
+                return
+            position = self.widget.mapToGlobal(
+                QtCore.QPoint(0, self.widget.height())
+            )
+            QtWidgets.QToolTip.showText(
+                position,
+                self.tooltip_html,
+                self.widget,
+                QtCore.QRect(),
+                2147483647,
+            )
+
+        def handle_leave(self):
+            if self.cursor_is_over_widget():
+                self.show_tooltip_if_hovered()
+            else:
+                QtWidgets.QToolTip.hideText()
+
+        def restore_tooltip_after_event(self):
+            QtCore.QTimer.singleShot(0, self.show_tooltip_if_hovered)
 
         def eventFilter(self, watched, event):
             event_type = event.type()
             if event_type == QtCore.QEvent.Enter:
-                if self.icon_control and cmds.iconTextButton(self.icon_control, exists=True):
-                    cmds.iconTextButton(self.icon_control, edit=True, image="help_line.png")
-                if self.tooltip_html and (self.always_enabled or _tooltips_enabled()):
-                    position = self.widget.mapToGlobal(
-                        QtCore.QPoint(0, self.widget.height())
-                    )
-                    QtWidgets.QToolTip.showText(
-                        position,
-                        self.tooltip_html,
-                        self.widget,
-                        QtCore.QRect(),
-                        2147483647,
-                    )
+                self.show_tooltip_if_hovered()
             elif event_type == QtCore.QEvent.Leave:
-                QtWidgets.QToolTip.hideText()
-                if self.icon_control and cmds.iconTextButton(self.icon_control, exists=True):
-                    cmds.iconTextButton(self.icon_control, edit=True, image="help.png")
+                QtCore.QTimer.singleShot(0, self.handle_leave)
+            elif event_type in (
+                QtCore.QEvent.MouseButtonPress,
+                QtCore.QEvent.MouseButtonRelease,
+            ):
+                self.restore_tooltip_after_event()
             elif event_type == QtCore.QEvent.ToolTip:
                 return True
             return False
 
-    def install_filter(control_name, tooltip_html, always_enabled, icon_control=None):
+    def install_filter(control_name, tooltip_html, always_enabled):
         pointer = omui.MQtUtil.findControl(control_name)
         if not pointer:
             raise RuntimeError("Unable to find Maya control: %s" % control_name)
@@ -994,17 +1013,13 @@ def _install_footer_tooltips():
             widget,
             tooltip_html,
             always_enabled,
-            icon_control=icon_control,
         )
         widget.installEventFilter(tooltip_filter)
         _FOOTER_TOOLTIP_FILTERS.append(tooltip_filter)
         return tooltip_filter
 
     _FOOTER_TOOLTIP_FILTERS[:] = []
-    for control_name, icon_control in (
-        (FOOTER_HELP, FOOTER_HELP),
-        (FOOTER_TOOLTIPS_TOGGLE, None),
-    ):
+    for control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE):
         tooltip_html = (
             cmds.iconTextButton(control_name, query=True, annotation=True) or ""
         )
@@ -1013,7 +1028,6 @@ def _install_footer_tooltips():
             control_name,
             tooltip_html,
             always_enabled=True,
-            icon_control=icon_control,
         )
 
     folder_tooltip = cmds.textField(FOLDER_FIELD, query=True, annotation=True) or ""
@@ -1387,6 +1401,7 @@ def build_ui():
         FOOTER_HELP,
         style="iconOnly",
         image="help.png",
+        highlightImage="help_line.png",
         width=18,
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=FOOTER_BODY_BACKGROUND,
@@ -1409,6 +1424,11 @@ def build_ui():
             "<tr><td width='8' valign='top'>&#8226;</td><td>"
             "<b><i>&#34;Export All&#34;</i></b> will <b><i>Save Every</i></b> skin clustered "
             "object&#39;s weight file to the chosen folder."
+            "</td></tr>"
+            "<tr><td width='8' valign='top'>&#8226;</td><td>"
+            "On launch, ngSkinTools saves <b><i>_Left/_Right</i></b> and "
+            "<b><i>Left/Right</i></b> as mirror defaults &amp; applies them to "
+            "selected skinned meshes."
             "</td></tr>"
             "</table></td></tr>"
             "</table></span>"
