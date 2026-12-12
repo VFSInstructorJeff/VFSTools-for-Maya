@@ -51,6 +51,7 @@ FOOTER_SIDE_PADDING = 2
 FOOTER_BODY_BACKGROUND = (0.30, 0.30, 0.30)
 FILE_SUFFIX = "_weights.json"
 FORMAT_VERSION = 1
+_NO_JSON_FILES_ERROR = "No .json files found in the selected folder."
 _FOOTER_TOOLTIP_FILTERS = []
 _FOLDER_TOOLTIP_FILTER = None
 
@@ -145,10 +146,18 @@ def _weight_name_tokens(name):
     return tokens - {"low", "high", "geo", "georn", "mesh", "shape", "skin"}
 
 
-def _match_weight_files(meshes, directory):
+def _json_weight_files(directory):
+    return sorted(
+        os.path.join(directory, name)
+        for name in os.listdir(directory)
+        if name.lower().endswith(".json")
+        and os.path.isfile(os.path.join(directory, name))
+    )
+
+
+def _match_weight_files(meshes, directory, json_files=None):
     """Match exact VFS names first, then unique semantic name tokens."""
-    files = sorted(os.path.join(directory, name) for name in os.listdir(directory)
-                   if name.lower().endswith(".json"))
+    files = json_files if json_files is not None else _json_weight_files(directory)
     unused = set(files)
     matches, issues = {}, []
 
@@ -448,12 +457,16 @@ def import_all(directory, mapping_mode=MAPPING_MODES[0]):
     if mapping_mode not in MAPPING_MODES:
         raise ValueError("Unknown mapping mode: {}".format(mapping_mode))
 
+    json_files = _json_weight_files(directory)
+    if not json_files:
+        return [], [_NO_JSON_FILES_ERROR]
+
     meshes = _scene_skinned_meshes()
     if not meshes:
         cmds.warning("No skinned meshes were found in the scene.")
         return [], []
 
-    matches, issues = _match_weight_files(meshes, directory)
+    matches, issues = _match_weight_files(meshes, directory, json_files)
 
     successful, errors = [], []
     errors.extend(issues)
@@ -599,13 +612,13 @@ def _show_result(title, successful, errors):
                        defaultButton="OK")
 
 
-def _create_export_dialog(message):
+def _create_message_dialog(message, title):
     from characters.xgen_template.qt import load_qt, main_window
 
     qt = load_qt()
     QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
     dialog = QtWidgets.QMessageBox(main_window())
-    dialog.setWindowTitle("Export Weights")
+    dialog.setWindowTitle(title)
 
     warning_icon = getattr(QtWidgets.QMessageBox, "Warning", None)
     if warning_icon is None:
@@ -620,23 +633,23 @@ def _create_export_dialog(message):
     return QtWidgets, dialog
 
 
-def _execute_export_dialog(dialog):
+def _execute_message_dialog(dialog):
     execute = getattr(dialog, "exec", None)
     if execute is None:
         execute = dialog.exec_
     execute()
 
 
-def _show_export_completion(filenames):
-    count = len(filenames)
+def _show_completion(action, title, items):
+    count = len(items)
     noun = "File" if count == 1 else "Files"
     file_report = "<br>".join(
-        html.escape(filename, quote=False) for filename in filenames
+        html.escape(item, quote=False) for item in items
     )
-    message = "<b><i>Exported {} {}</i></b>:<br><br>{}".format(
-        count, noun, file_report
+    message = "<b><i>{} {} {}</i></b>:<br><br>{}".format(
+        action, count, noun, file_report
     )
-    QtWidgets, dialog = _create_export_dialog(message)
+    QtWidgets, dialog = _create_message_dialog(message, title)
 
     accept_role = getattr(QtWidgets.QMessageBox, "AcceptRole", None)
     if accept_role is None:
@@ -644,7 +657,41 @@ def _show_export_completion(filenames):
     ok_button = dialog.addButton("OK", accept_role)
     dialog.setDefaultButton(ok_button)
     dialog.setEscapeButton(ok_button)
-    _execute_export_dialog(dialog)
+    _execute_message_dialog(dialog)
+
+
+def _show_no_json_files_dialog(directory):
+    folder = os.path.abspath(os.path.expanduser(directory))
+    display_path = _format_display_folder(folder) or folder
+    message = (
+        "<b><i>No .json files found at location...</i></b><br><br>"
+        "{}<br><br>Open folder location?"
+    ).format(html.escape(display_path, quote=False))
+    QtWidgets, dialog = _create_message_dialog(message, "Import Weights")
+
+    accept_role = getattr(QtWidgets.QMessageBox, "AcceptRole", None)
+    if accept_role is None:
+        accept_role = QtWidgets.QMessageBox.ButtonRole.AcceptRole
+    open_button = dialog.addButton("Open", accept_role)
+    dialog.setDefaultButton(open_button)
+    _execute_message_dialog(dialog)
+    if dialog.clickedButton() is open_button:
+        _open_folder_location(directory)
+
+
+def _open_folder_location(directory):
+    from characters.xgen_template.qt import load_qt
+
+    folder = os.path.abspath(os.path.expanduser(directory))
+    qt = load_qt()
+    url = qt.QtCore.QUrl.fromLocalFile(folder)
+    if not qt.QtGui.QDesktopServices.openUrl(url):
+        cmds.confirmDialog(
+            title="Import Weights",
+            message="Could not open folder location:\n{}".format(folder),
+            button=["OK"],
+            defaultButton="OK",
+        )
 
 
 def _confirm_export_overwrite(filenames):
@@ -657,7 +704,7 @@ def _confirm_export_overwrite(filenames):
         "<b><i>Overwrite {} {}?</i></b><br><br>"
         "{}<br><br><b><i>Continue?</i></b>"
     ).format(count, noun, file_report)
-    QtWidgets, dialog = _create_export_dialog(message)
+    QtWidgets, dialog = _create_message_dialog(message, "Export Weights")
 
     accept_role = getattr(QtWidgets.QMessageBox, "AcceptRole", None)
     reject_role = getattr(QtWidgets.QMessageBox, "RejectRole", None)
@@ -669,15 +716,15 @@ def _confirm_export_overwrite(filenames):
     no_button = dialog.addButton("No", reject_role)
     dialog.setDefaultButton(no_button)
     dialog.setEscapeButton(no_button)
-    _execute_export_dialog(dialog)
+    _execute_message_dialog(dialog)
     return dialog.clickedButton() is yes_button
 
 
-def _show_export_success(filenames):
-    count = len(filenames)
+def _show_success_flash(action, items):
+    count = len(items)
     noun = "File" if count == 1 else "Files"
     cmds.inViewMessage(
-        message="Exported {} {}".format(count, noun),
+        message="{} {} {}".format(action, count, noun),
         position="topCenter",
         fade=True,
         fadeInTime=250,
@@ -703,8 +750,8 @@ def _run_export(*_):
             _show_result("Export Weights", filenames, errors)
         elif filenames:
             if not existing_filenames:
-                _show_export_completion(filenames)
-            _show_export_success(filenames)
+                _show_completion("Exported", "Export Weights", filenames)
+            _show_success_flash("Exported", filenames)
     except Exception as exc:
         cmds.confirmDialog(title="Export Weights", message=str(exc), button=["OK"])
 
@@ -714,7 +761,13 @@ def _run_import(*_):
     _save_folder(directory)
     try:
         imported, errors = import_all(directory, _selected_mapping())
-        _show_result("Import Weights", imported, errors)
+        if _NO_JSON_FILES_ERROR in errors:
+            _show_no_json_files_dialog(directory)
+        elif errors or not imported:
+            _show_result("Import Weights", imported, errors)
+        else:
+            _show_completion("Imported", "Import Weights", imported)
+            _show_success_flash("Imported", imported)
     except Exception as exc:
         cmds.confirmDialog(title="Import Weights", message=str(exc), button=["OK"])
 
