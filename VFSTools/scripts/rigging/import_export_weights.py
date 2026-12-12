@@ -26,6 +26,7 @@ WINDOW = "VFSBatchWeightsWorkspaceControl"
 LEGACY_WINDOW = "VFSBatchWeightsWindow"
 WINDOW_TITLE = "Import/Export Weights"
 FOLDER_FIELD = "VFSBatchWeightsFolder"
+FOLDER_BROWSE_BUTTON = "VFSBatchWeightsFolderBrowseButton"
 MAPPING_MENU = "VFSBatchWeightsMapping"
 IMPORT_BUTTON = "VFSBatchWeightsImportButton"
 EXPORT_BUTTON = "VFSBatchWeightsExportButton"
@@ -55,6 +56,45 @@ _NO_JSON_FILES_ERROR = "No .json files found in the selected folder."
 _MIRROR_NAME_PAIRS = (("_Left", "_Right"), ("Left", "Right"))
 _FOOTER_TOOLTIP_FILTERS = []
 _FOLDER_TOOLTIP_FILTER = None
+
+
+def _tooltip_bullet(text):
+    return "<tr><td width='8' valign='top'>&#8226;</td><td>{}</td></tr>".format(text)
+
+
+def _button_tooltip(width, *bullets):
+    return (
+        "<span style='color: #ffffff;'>"
+        "<table cellspacing='0' cellpadding='3' border='0' width='{}' "
+        "bgcolor='#3b3b3b'>{}</table></span>"
+    ).format(width, "".join(_tooltip_bullet(text) for text in bullets))
+
+
+_IMPORT_TOOLTIP = _button_tooltip(
+    290,
+    "<b><i>Import All</i></b> searches the Outliner for objects with "
+    "<b><i>Skin Clusters</i></b>, then applies weights by matching names "
+    "of the files in the selected folder.",
+)
+_EXPORT_TOOLTIP = _button_tooltip(
+    270,
+    "<b><i>Export All</i></b> saves every skin-clustered object's weight "
+    "file to the selected folder.",
+)
+_FOLDER_BROWSE_TOOLTIP = _button_tooltip(
+    270,
+    "<b><i>Browse</i></b> to select the folder where you will "
+    "<b><i>Save or Load</i></b> the <b><i>.json weight files</i></b>.",
+)
+_MAPPING_TOOLTIP = _button_tooltip(
+    330,
+    "<b><i>By Vertex ID:</i></b> Matches vertex IDs; source &amp; target meshes. "
+    "MUST have the same vertex count &amp; order.",
+    "<b><i>Closest Point On Surface:</i></b> Maps each target vertex to the "
+    "nearest point on the source surface; counts &amp; order can differ.",
+    "<b><i>By UVs Space:</i></b> Matches UV coordinates; meshes need "
+    "compatible UV layouts &amp; corresponding coordinates.",
+)
 
 
 def _short_name(node):
@@ -568,13 +608,17 @@ def import_all(directory, mapping_mode=MAPPING_MODES[0]):
                     raise ValueError("Unsupported VFS weight file version: {}".format(
                         source.get("format_version")))
                 destination_positions, destination_uvs, _, _ = _mesh_data(shape)
-                if mapping_mode == MAPPING_MODES[2]:
+                if mapping_mode == MAPPING_MODES[0]:
                     rows = _map_vertex_id(source, len(destination_positions))
                 elif mapping_mode == MAPPING_MODES[1]:
-                    rows = _map_nearest_surface(source, destination_positions,
-                                                use_uv=True, destination_uvs=destination_uvs)
-                else:
                     rows = _map_nearest_surface(source, destination_positions)
+                else:
+                    rows = _map_nearest_surface(
+                        source,
+                        destination_positions,
+                        use_uv=True,
+                        destination_uvs=destination_uvs,
+                    )
                 count = _apply_weights(cluster, shape, source, rows)
                 successful.append("{} ({} vertices)".format(transform, count))
             else:
@@ -1019,7 +1063,11 @@ def _install_footer_tooltips():
         return tooltip_filter
 
     _FOOTER_TOOLTIP_FILTERS[:] = []
-    for control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE):
+    for control_name, always_enabled in (
+        (FOOTER_HELP, True),
+        (FOOTER_TOOLTIPS_TOGGLE, True),
+        (FOLDER_BROWSE_BUTTON, False),
+    ):
         tooltip_html = (
             cmds.iconTextButton(control_name, query=True, annotation=True) or ""
         )
@@ -1027,8 +1075,26 @@ def _install_footer_tooltips():
         install_filter(
             control_name,
             tooltip_html,
-            always_enabled=True,
+            always_enabled=always_enabled,
         )
+
+    for control_name in (IMPORT_BUTTON, EXPORT_BUTTON):
+        tooltip_html = cmds.button(
+            control_name, query=True, annotation=True
+        ) or ""
+        cmds.button(control_name, edit=True, annotation="")
+        install_filter(
+            control_name,
+            tooltip_html,
+            always_enabled=False,
+        )
+
+    cmds.optionMenu(MAPPING_MENU, edit=True, annotation="")
+    install_filter(
+        MAPPING_MENU,
+        _MAPPING_TOOLTIP,
+        always_enabled=False,
+    )
 
     folder_tooltip = cmds.textField(FOLDER_FIELD, query=True, annotation=True) or ""
     cmds.textField(FOLDER_FIELD, edit=True, annotation="")
@@ -1315,10 +1381,12 @@ def build_ui():
         height=FIELD_HEIGHT,
     )
     cmds.iconTextButton(
+        FOLDER_BROWSE_BUTTON,
         style="iconOnly",
         image="folder-open.png",
         width=22,
         height=FIELD_HEIGHT,
+        annotation=_FOLDER_BROWSE_TOOLTIP,
         command=_folder_browse,
     )
     folder = _saved_folder()
@@ -1336,7 +1404,7 @@ def build_ui():
         MAPPING_MENU,
         height=FIELD_HEIGHT,
         backgroundColor=(0.16, 0.16, 0.16),
-        changeCommand=lambda *_: None,
+        annotation=_MAPPING_TOOLTIP,
     )
     for mode in MAPPING_MODES:
         cmds.menuItem(label=mode)
@@ -1348,6 +1416,7 @@ def build_ui():
         label="IMPORT ALL",
         height=BUTTON_HEIGHT,
         backgroundColor=(0.50, 0.70, 0.50),
+        annotation=_IMPORT_TOOLTIP,
         command=_run_import,
     )
     _style_action_button(
@@ -1362,6 +1431,7 @@ def build_ui():
         label="EXPORT ALL",
         height=BUTTON_HEIGHT,
         backgroundColor=(0.56, 0.56, 0.78),
+        annotation=_EXPORT_TOOLTIP,
         command=_run_export,
     )
     _style_action_button(
