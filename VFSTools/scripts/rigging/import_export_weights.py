@@ -52,6 +52,7 @@ FOOTER_BODY_BACKGROUND = (0.30, 0.30, 0.30)
 FILE_SUFFIX = "_weights.json"
 FORMAT_VERSION = 1
 _NO_JSON_FILES_ERROR = "No .json files found in the selected folder."
+_MIRROR_NAME_PAIRS = (("_Left", "_Right"), ("Left", "Right"))
 _FOOTER_TOOLTIP_FILTERS = []
 _FOLDER_TOOLTIP_FILTER = None
 
@@ -89,6 +90,90 @@ def _scene_skinned_meshes():
                 if key not in found:
                     found[key] = (_mesh_transform(shape), shape, cluster)
     return list(found.values())
+
+
+def _selected_skinned_meshes():
+    selected_nodes = cmds.ls(selection=True, long=True, objectsOnly=True) or []
+    if not selected_nodes:
+        return []
+
+    selected_node_names = set(selected_nodes)
+    selected_shapes = set()
+
+    for node in selected_nodes:
+        node_type = cmds.nodeType(node)
+        if node_type == "mesh":
+            selected_shapes.add(node)
+        elif node_type == "transform":
+            selected_shapes.update(
+                cmds.listRelatives(
+                    node, shapes=True, noIntermediate=True, fullPath=True,
+                    type="mesh",
+                ) or []
+            )
+            selected_shapes.update(
+                cmds.listRelatives(
+                    node, allDescendents=True, fullPath=True, type="mesh",
+                ) or []
+            )
+
+    return [
+        mesh for mesh in _scene_skinned_meshes()
+        if mesh[0] in selected_node_names
+        or mesh[1] in selected_shapes
+        or mesh[2] in selected_node_names
+    ]
+
+
+def _initialize_influence_mirror_mappings():
+    try:
+        from ngSkinTools2.api.influenceMapping import (
+            InfluenceMapping,
+            InfluenceMappingConfig,
+        )
+        from ngSkinTools2.api.mirror import Mirror
+        from ngSkinTools2.ui.options import config as ngst_config
+    except ImportError as exc:
+        cmds.warning(
+            "Could not initialize ngSkinTools2 influence mirror defaults: {}"
+            .format(exc)
+        )
+        return
+
+    defaults = InfluenceMappingConfig()
+    defaults.load_json(ngst_config.mirrorInfluencesDefaults)
+    globs = [tuple(pair) for pair in (defaults.globs or [])]
+    for pair in _MIRROR_NAME_PAIRS:
+        if pair not in globs:
+            globs.append(pair)
+    defaults.globs = globs
+    defaults_json = defaults.as_json()
+    ngst_config.mirrorInfluencesDefaults = defaults_json
+
+    selected_meshes = _selected_skinned_meshes()
+    if not selected_meshes:
+        cmds.warning(
+            "Influence mirror defaults were saved, but no selected skinned "
+            "meshes were found to apply them to."
+        )
+        return
+
+    for _, shape, _ in selected_meshes:
+        try:
+            mirror = Mirror(shape)
+            mapper = mirror.build_influences_mapper()
+            mapper.config.load_json(defaults_json)
+            mapper.config.mirror_axis = mirror.axis
+            mapping = mapper.calculate()
+            mirror.set_influences_mapping(
+                InfluenceMapping.asIntIntMapping(mapping)
+            )
+            mirror.save_influences_mapper(mapper)
+        except Exception as exc:
+            cmds.warning(
+                "Could not apply influence mirror mapping to '{}': {}"
+                .format(shape, exc)
+            )
 
 
 def _mesh_data(shape):
@@ -1168,6 +1253,7 @@ def _set_workspace_control_fixed_width():
 
 def show():
     """Create or restore the dockable Batch Import/Export Weights panel."""
+    _initialize_influence_mirror_mappings()
     if cmds.window(LEGACY_WINDOW, exists=True):
         cmds.deleteUI(LEGACY_WINDOW, window=True)
     if cmds.workspaceControl(WINDOW, query=True, exists=True):
