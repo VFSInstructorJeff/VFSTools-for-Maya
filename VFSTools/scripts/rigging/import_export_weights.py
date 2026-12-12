@@ -21,8 +21,6 @@ import re
 import maya.cmds as cmds
 import maya.api.OpenMaya as om
 
-from characters.xgen_template.dialogs import show_rich_message
-
 
 WINDOW = "VFSBatchWeightsWorkspaceControl"
 LEGACY_WINDOW = "VFSBatchWeightsWindow"
@@ -179,6 +177,14 @@ def _match_weight_files(meshes, directory):
     return matches, issues
 
 
+def _duplicate_export_file_keys(meshes):
+    names = {}
+    for transform, _, _ in meshes:
+        key = _safe_filename(transform)
+        names.setdefault(key, []).append(transform)
+    return {key for key, nodes in names.items() if len(nodes) > 1}
+
+
 def export_all(directory):
     """Export every skinned mesh's ngSkinTools layers to the chosen folder.
 
@@ -193,16 +199,12 @@ def export_all(directory):
         cmds.warning("No skinned meshes were found in the scene.")
         return [], []
 
-    # Avoid silently overwriting files when distinct DAG nodes share a leaf name.
-    names = {}
-    for transform, _, _ in meshes:
-        names.setdefault(_safe_filename(transform), []).append(transform)
-    collisions = {name: nodes for name, nodes in names.items() if len(nodes) > 1}
+    collision_keys = _duplicate_export_file_keys(meshes)
 
     successful, errors = [], []
     for transform, shape, cluster in meshes:
         file_key = _safe_filename(transform)
-        if file_key in collisions:
+        if file_key in collision_keys:
             errors.append("{}: duplicate Outliner leaf name; skipped to avoid overwrite.".format(transform))
             continue
         try:
@@ -219,6 +221,23 @@ def export_all(directory):
         except Exception as exc:
             errors.append("{}: {}".format(transform, exc))
     return successful, errors
+
+
+def _existing_export_filenames(directory):
+    if not directory:
+        return []
+
+    directory = os.path.abspath(os.path.expanduser(directory))
+    meshes = _scene_skinned_meshes()
+    collision_keys = _duplicate_export_file_keys(meshes)
+    existing = []
+    for transform, _, _ in meshes:
+        if _safe_filename(transform) in collision_keys:
+            continue
+        filename = os.path.basename(_weight_path(directory, transform))
+        if os.path.isfile(os.path.join(directory, filename)):
+            existing.append(filename)
+    return existing
 
 
 def _closest_point_triangle(point, a, b, c):
@@ -580,28 +599,112 @@ def _show_result(title, successful, errors):
                        defaultButton="OK")
 
 
+def _create_export_dialog(message):
+    from characters.xgen_template.qt import load_qt, main_window
+
+    qt = load_qt()
+    QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
+    dialog = QtWidgets.QMessageBox(main_window())
+    dialog.setWindowTitle("Export Weights")
+
+    warning_icon = getattr(QtWidgets.QMessageBox, "Warning", None)
+    if warning_icon is None:
+        warning_icon = QtWidgets.QMessageBox.Icon.Warning
+    dialog.setIcon(warning_icon)
+
+    rich_text = getattr(QtCore.Qt, "RichText", None)
+    if rich_text is None:
+        rich_text = QtCore.Qt.TextFormat.RichText
+    dialog.setTextFormat(rich_text)
+    dialog.setText(message)
+    return QtWidgets, dialog
+
+
+def _execute_export_dialog(dialog):
+    execute = getattr(dialog, "exec", None)
+    if execute is None:
+        execute = dialog.exec_
+    execute()
+
+
 def _show_export_completion(filenames):
     count = len(filenames)
     noun = "File" if count == 1 else "Files"
-    message = "<b><i>Exported {} {}</i></b>:".format(count, noun)
-    if filenames:
-        message += "<br><br>" + "<br>".join(
-            html.escape(filename, quote=False) for filename in filenames
-        )
-    message += "<br><br><b><i>Continue?</i></b>"
-    show_rich_message("Export Weights", message)
+    file_report = "<br>".join(
+        html.escape(filename, quote=False) for filename in filenames
+    )
+    message = "<b><i>Exported {} {}</i></b>:<br><br>{}".format(
+        count, noun, file_report
+    )
+    QtWidgets, dialog = _create_export_dialog(message)
+
+    accept_role = getattr(QtWidgets.QMessageBox, "AcceptRole", None)
+    if accept_role is None:
+        accept_role = QtWidgets.QMessageBox.ButtonRole.AcceptRole
+    ok_button = dialog.addButton("OK", accept_role)
+    dialog.setDefaultButton(ok_button)
+    dialog.setEscapeButton(ok_button)
+    _execute_export_dialog(dialog)
+
+
+def _confirm_export_overwrite(filenames):
+    count = len(filenames)
+    noun = "File" if count == 1 else "Files"
+    file_report = "<br>".join(
+        html.escape(filename, quote=False) for filename in filenames
+    )
+    message = (
+        "<b><i>Overwrite {} {}?</i></b><br><br>"
+        "{}<br><br><b><i>Continue?</i></b>"
+    ).format(count, noun, file_report)
+    QtWidgets, dialog = _create_export_dialog(message)
+
+    accept_role = getattr(QtWidgets.QMessageBox, "AcceptRole", None)
+    reject_role = getattr(QtWidgets.QMessageBox, "RejectRole", None)
+    if accept_role is None:
+        accept_role = QtWidgets.QMessageBox.ButtonRole.AcceptRole
+    if reject_role is None:
+        reject_role = QtWidgets.QMessageBox.ButtonRole.RejectRole
+    yes_button = dialog.addButton("Yes", accept_role)
+    no_button = dialog.addButton("No", reject_role)
+    dialog.setDefaultButton(no_button)
+    dialog.setEscapeButton(no_button)
+    _execute_export_dialog(dialog)
+    return dialog.clickedButton() is yes_button
+
+
+def _show_export_success(filenames):
+    count = len(filenames)
+    noun = "File" if count == 1 else "Files"
+    cmds.inViewMessage(
+        message="Exported {} {}".format(count, noun),
+        position="topCenter",
+        fade=True,
+        fadeInTime=250,
+        fadeStayTime=2200,
+        fadeOutTime=500,
+        alpha=0.9,
+        textAlpha=1.0,
+        backColor=0xCC303030,
+    )
 
 
 def _run_export(*_):
     directory = _folder_value()
     _save_folder(directory)
     try:
+        existing_filenames = _existing_export_filenames(directory)
+        if existing_filenames and not _confirm_export_overwrite(existing_filenames):
+            return
+
         paths, errors = export_all(directory)
         filenames = [os.path.basename(path) for path in paths]
         if errors:
             _show_result("Export Weights", filenames, errors)
-        else:
-            _show_export_completion(filenames)
+        elif filenames:
+            if not existing_filenames:
+                _show_export_completion(filenames)
+            _show_export_success(filenames)
     except Exception as exc:
         cmds.confirmDialog(title="Export Weights", message=str(exc), button=["OK"])
 
