@@ -133,10 +133,8 @@ def confirm_save_all_overwrites(template_filenames, new_count=0):
 
 def confirm_render_textures_run(
     normal_output_path,
-    normal_overwrite,
     color_output_path,
-    color_overwrite,
-    existing_source_count,
+    opacity_output_path,
 ):
     dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
         "Render Textures?"
@@ -147,68 +145,54 @@ def confirm_render_textures_run(
         rich_text = QtCore.Qt.TextFormat.RichText
 
     intro = QtWidgets.QLabel(
-        "Choose which textures to render. Both are enabled by default.",
+        "<b><i>NOTE: All renders will respect the selected size &amp; quality.</i>"
+        "</b><br><br>XGen descriptions will be converted to geometry "
+        "before rendering.",
         dialog,
     )
+    intro.setTextFormat(rich_text)
     intro.setWordWrap(True)
     content_layout.addWidget(intro)
-
-    geometry_notice = (
-        "XGen descriptions will be converted to geometry for the selected "
-        "render(s)."
-    )
-    if existing_source_count:
-        noun = "mesh transform" if existing_source_count == 1 else "mesh transforms"
-        geometry_notice += (
-            "<br>{} existing {} will remain and be included.".format(
-                existing_source_count,
-                noun,
-            )
-        )
-    geometry_label = QtWidgets.QLabel(geometry_notice, dialog)
-    geometry_label.setWordWrap(True)
-    content_layout.addWidget(geometry_label)
     content_layout.addSpacing(6)
 
-    def add_render_option(label, output_path, overwrite):
-        checkbox = QtWidgets.QCheckBox(label, dialog)
+    def add_render_option(label, output_path):
+        option_layout = QtWidgets.QHBoxLayout()
+        option_layout.setSpacing(4)
+        option_layout.setContentsMargins(0, 0, 0, 0)
+
+        checkbox = QtWidgets.QCheckBox(dialog)
         checkbox.setChecked(True)
-        content_layout.addWidget(checkbox)
+        checkbox.setFixedWidth(18)
+        align_top = getattr(QtCore.Qt, "AlignTop", None)
+        if align_top is None:
+            align_top = QtCore.Qt.AlignmentFlag.AlignTop
+        option_layout.addWidget(checkbox, 0, align_top)
 
         detail = QtWidgets.QLabel(dialog)
         detail.setTextFormat(rich_text)
-        detail.setIndent(20)
         detail.setWordWrap(True)
-
-        def update_detail(enabled):
-            if not enabled:
-                status = "This texture will not be rendered."
-            elif overwrite:
-                status = "The existing file will be overwritten."
-            else:
-                status = "A new file will be created."
-            detail.setText(
-                "<b><i>../{}</i></b><br>{}".format(
-                    html.escape(os.path.basename(output_path), quote=True),
-                    status,
-                )
+        detail.setText(
+            "<b>{}</b><br><i>&nbsp;&nbsp;../{}</i>".format(
+                html.escape(label, quote=True),
+                html.escape(os.path.basename(output_path), quote=True),
             )
-
-        checkbox.toggled.connect(update_detail)
-        update_detail(True)
-        content_layout.addWidget(detail)
+        )
+        option_layout.addWidget(detail)
+        content_layout.addLayout(option_layout)
         content_layout.addSpacing(5)
         return checkbox
 
     normal_checkbox = add_render_option(
-        "STEP 1: NORMAL MAP",
+        "NORMAL MAP (transfer maps)",
         normal_output_path,
-        normal_overwrite,
     )
     color_checkbox = add_render_option(
-        "STEP 2: COLOR VARIATION",
+        "COLOR VARIATION (arnold)",
         color_output_path,
-        color_overwrite,
+    )
+    opacity_checkbox = add_render_option(
+        "OPACITY MAP (arnold)",
+        opacity_output_path,
     )
 
     button_row = QtWidgets.QHBoxLayout()
@@ -220,6 +204,7 @@ def confirm_render_textures_run(
     cancel_button.clicked.connect(dialog.reject)
     button_row.addWidget(continue_button)
     button_row.addWidget(cancel_button)
+    button_row.addStretch(1)
     layout.addLayout(button_row, 1, 0, 1, 2)
 
     execute = getattr(dialog, "exec", None)
@@ -232,7 +217,11 @@ def confirm_render_textures_run(
         accepted = QtWidgets.QDialog.DialogCode.Accepted
     if dialog.result() != accepted:
         return None
-    return normal_checkbox.isChecked(), color_checkbox.isChecked()
+    return (
+        normal_checkbox.isChecked(),
+        color_checkbox.isChecked(),
+        opacity_checkbox.isChecked(),
+    )
 
 
 def _open_template_folder(folder_path):

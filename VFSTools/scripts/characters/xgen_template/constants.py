@@ -111,6 +111,9 @@ COLOR_VARIATION_MATERIAL = "SF6_ALBD_ColorVariation_Collection"
 COLOR_VARIATION_CAMERA = "ArnoldRenderTopCamera"
 COLOR_VARIATION_HIDDEN_PLANE = "BAKE_NM_UV_PLANE2"
 COLOR_VARIATION_OUTPUT_FILENAME = "SF6_ALBD_ColorVariation.exr"
+OPACITY_AOV = "SF6_ALBD_Opacity"
+OPACITY_MATERIAL = "SF6_ALBD_Opacity_Collection"
+OPACITY_OUTPUT_FILENAME = "SF6_ALBD_Alpha.exr"
 
 # Templates and scene naming
 TEMPLATE_SUBDIR = os.path.join("xgen", "templates")

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 
 import maya.cmds as cmds
@@ -11,11 +12,14 @@ from characters.xgen_template.arnold_render import (
     apply_arnold_quality_settings,
     arnold_settings_for_quality,
     render_color_variation,
+    render_opacity_map,
     validate_color_variation_setup,
+    validate_opacity_setup,
 )
 from characters.xgen_template.constants import (
     APPLY_ROW_COLOR,
     COLOR_VARIATION_OUTPUT_FILENAME,
+    OPACITY_OUTPUT_FILENAME,
     BUTTON_CLEAN_START,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
@@ -400,6 +404,54 @@ def _normal_map_search_cage(target_shape):
     return cages[0] if cages else ""
 
 
+def _next_incremented_output_path(folder_path, filename, texture_label):
+    stem, extension = os.path.splitext(filename)
+    base_path = os.path.join(folder_path, filename)
+    if os.path.exists(base_path) and not os.path.isfile(base_path):
+        raise RuntimeError(
+            "The {} output path is not a file: {}".format(
+                texture_label,
+                base_path,
+            )
+        )
+
+    version_pattern = re.compile(
+        r"^{}_([0-9]+){}$".format(re.escape(stem), re.escape(extension)),
+        re.IGNORECASE,
+    )
+    existing_versions = []
+    for entry in os.listdir(folder_path):
+        match = version_pattern.match(entry)
+        if not match:
+            continue
+        version_path = os.path.join(folder_path, entry)
+        if not os.path.isfile(version_path):
+            raise RuntimeError(
+                "The {} output path is not a file: {}".format(
+                    texture_label,
+                    version_path,
+                )
+            )
+        existing_versions.append(int(match.group(1)))
+
+    if not os.path.exists(base_path) and not existing_versions:
+        return os.path.normpath(base_path)
+
+    next_version = max(existing_versions, default=0) + 1
+    while True:
+        versioned_filename = "{}_{}{}".format(
+            stem,
+            str(next_version).zfill(3),
+            extension,
+        )
+        output_path = os.path.normpath(
+            os.path.join(folder_path, versioned_filename)
+        )
+        if not os.path.exists(output_path):
+            return output_path
+        next_version += 1
+
+
 def _normal_map_output_path():
     folder_path = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
     if not folder_path or not os.path.isdir(folder_path):
@@ -407,14 +459,11 @@ def _normal_map_output_path():
             "Select an existing render location before baking the normal map."
         )
 
-    output_path = os.path.normpath(
-        os.path.join(folder_path, NORMAL_BAKE_OUTPUT_FILENAME)
+    return _next_incremented_output_path(
+        folder_path,
+        NORMAL_BAKE_OUTPUT_FILENAME,
+        "normal-map",
     )
-    if os.path.exists(output_path) and not os.path.isfile(output_path):
-        raise RuntimeError(
-            "The normal map output path is not a file: {}".format(output_path)
-        )
-    return output_path
 
 
 def _color_variation_output_path():
@@ -424,14 +473,25 @@ def _color_variation_output_path():
             "Select an existing render location before rendering color variation."
         )
 
-    output_path = os.path.normpath(
-        os.path.join(folder_path, COLOR_VARIATION_OUTPUT_FILENAME)
+    return _next_incremented_output_path(
+        folder_path,
+        COLOR_VARIATION_OUTPUT_FILENAME,
+        "color-variation",
     )
-    if os.path.exists(output_path) and not os.path.isfile(output_path):
+
+
+def _opacity_map_output_path():
+    folder_path = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
+    if not folder_path or not os.path.isdir(folder_path):
         raise RuntimeError(
-            "The color-variation output path is not a file: {}".format(output_path)
+            "Select an existing render location before rendering the opacity map."
         )
-    return output_path
+
+    return _next_incremented_output_path(
+        folder_path,
+        OPACITY_OUTPUT_FILENAME,
+        "opacity-map",
+    )
 
 
 def _convert_to_geo():
@@ -569,27 +629,28 @@ def _render_textures_from_window(*_):
     geometry_created = False
     normal_map_created = False
     color_variation_created = False
+    opacity_map_created = False
     monitor = None
     bake_seconds = None
     arnold_render_seconds = None
     try:
         normal_output_path = _normal_map_output_path()
         color_output_path = _color_variation_output_path()
+        opacity_output_path = _opacity_map_output_path()
         source_group = _scene_transform_named(GEO_GROUP_NAME)
-        existing_source_meshes = _mesh_transforms_under_group(source_group)
-        normal_output_exists = os.path.isfile(normal_output_path)
-        color_output_exists = os.path.isfile(color_output_path)
         render_options = confirm_render_textures_run(
             normal_output_path,
-            normal_output_exists,
             color_output_path,
-            color_output_exists,
-            len(existing_source_meshes),
+            opacity_output_path,
         )
         if render_options is None:
             return
-        render_normal_map, render_color_variation_enabled = render_options
-        if not render_normal_map and not render_color_variation_enabled:
+        (
+            render_normal_map,
+            render_color_variation_enabled,
+            render_opacity_enabled,
+        ) = render_options
+        if not any(render_options):
             show_completion_message("No textures selected; nothing was rendered.")
             return
 
@@ -612,13 +673,38 @@ def _render_textures_from_window(*_):
             target_transform, target_shape = _resolve_normal_map_target()
 
         if render_color_variation_enabled:
-            arnold_resolution, camera_aa = arnold_settings_for_quality(
+            color_arnold_resolution, color_camera_aa = arnold_settings_for_quality(
                 sampling_quality
             )
             validate_color_variation_setup()
         else:
-            arnold_resolution = None
-            camera_aa = None
+            color_arnold_resolution = None
+            color_camera_aa = None
+
+        if render_opacity_enabled:
+            validate_opacity_setup()
+            opacity_arnold_resolution, opacity_camera_aa = (
+                arnold_settings_for_quality(sampling_quality)
+            )
+        else:
+            opacity_arnold_resolution = None
+            opacity_camera_aa = None
+
+        active_arnold_resolutions = [
+            value
+            for value in (color_arnold_resolution, opacity_arnold_resolution)
+            if value is not None
+        ]
+        arnold_resolution = (
+            max(active_arnold_resolutions)
+            if active_arnold_resolutions
+            else None
+        )
+        camera_aa = (
+            opacity_camera_aa
+            if render_opacity_enabled
+            else color_camera_aa
+        )
 
         destination_group = cmds.optionMenu(
             MENU_GEO_GROUP, query=True, value=True
@@ -632,7 +718,7 @@ def _render_textures_from_window(*_):
                 "is available to the selected render(s).".format(GEO_GROUP_NAME)
             )
 
-        if render_color_variation_enabled:
+        if render_opacity_enabled or render_color_variation_enabled:
             arnold_resolution, camera_aa = apply_arnold_quality_settings(
                 sampling_quality
             )
@@ -781,7 +867,8 @@ def _render_textures_from_window(*_):
                 sampling_quality,
                 source_meshes,
             )
-            arnold_render_seconds = time.perf_counter() - arnold_started
+            color_render_seconds = time.perf_counter() - arnold_started
+            arnold_render_seconds = color_render_seconds
 
             if color_output_before:
                 color_output_after = os.stat(color_output_path)
@@ -797,17 +884,83 @@ def _render_textures_from_window(*_):
 
             _record_render_estimate(
                 arnold_work_units,
-                arnold_render_seconds,
+                color_render_seconds,
                 arnold_estimate_history,
                 OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
             )
             color_variation_created = True
+
+        if render_opacity_enabled:
+            monitor.set_phase(
+                "prepare_arnold",
+                "Preparing Arnold opacity-map render",
+            )
+            opacity_work_units = arnold_render_work_units(
+                opacity_arnold_resolution,
+                opacity_camera_aa,
+                source_face_count,
+            )
+            opacity_estimate_history = _read_render_estimate_history(
+                OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY
+            )
+            opacity_estimated_seconds, opacity_estimate_confidence = (
+                estimate_duration_seconds(
+                    opacity_work_units,
+                    opacity_estimate_history,
+                    ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT,
+                )
+            )
+            opacity_output_before = (
+                os.stat(opacity_output_path)
+                if os.path.isfile(opacity_output_path)
+                else None
+            )
+            monitor.start_arnold_render(
+                opacity_estimated_seconds,
+                opacity_estimate_confidence,
+            )
+            monitor.set_phase(
+                "arnold_render",
+                "Rendering opacity map with Arnold",
+            )
+            opacity_started = time.perf_counter()
+            render_opacity_map(
+                opacity_output_path,
+                sampling_quality,
+            )
+            opacity_render_seconds = time.perf_counter() - opacity_started
+            arnold_render_seconds = (
+                (arnold_render_seconds or 0.0) + opacity_render_seconds
+            )
+
+            if opacity_output_before:
+                opacity_output_after = os.stat(opacity_output_path)
+                if (
+                    opacity_output_after.st_size == opacity_output_before.st_size
+                    and opacity_output_after.st_mtime_ns
+                    == opacity_output_before.st_mtime_ns
+                ):
+                    raise RuntimeError(
+                        "Arnold did not update the opacity-map EXR at '{}'.".format(
+                            opacity_output_path
+                        )
+                    )
+
+            _record_render_estimate(
+                opacity_work_units,
+                opacity_render_seconds,
+                opacity_estimate_history,
+                OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
+            )
+            opacity_map_created = True
 
         completed_outputs = []
         if render_normal_map:
             completed_outputs.append("normal map")
         if render_color_variation_enabled:
             completed_outputs.append("color variation")
+        if render_opacity_enabled:
+            completed_outputs.append("opacity map")
         try:
             monitor.finish(
                 True,
@@ -850,6 +1003,8 @@ def _render_textures_from_window(*_):
             message += (
                 "\n\nThe color-variation EXR remains in the render folder."
             )
+        if opacity_map_created:
+            message += "\n\nThe opacity-map EXR remains in the render folder."
         cmds.warning("[X-Gen Template Tool] Render Textures failed: {}".format(error))
         show_message("Render Textures Error", message, icon="critical")
 
@@ -1437,7 +1592,7 @@ def build_ui():
     )
     cmds.text(
         FOOTER_VERSION,
-        label="V1.00",
+        label="V1.01",
         align="right",
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,

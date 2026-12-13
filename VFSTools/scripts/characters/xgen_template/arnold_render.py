@@ -17,6 +17,8 @@ from characters.xgen_template.constants import (
     COLOR_VARIATION_HIDDEN_PLANE,
     COLOR_VARIATION_MATERIAL,
     GEO_GROUP_NAME,
+    OPACITY_AOV,
+    OPACITY_MATERIAL,
 )
 
 
@@ -59,6 +61,39 @@ def validate_color_variation_setup():
     _resolve_color_variation_aov()
     high_group = _resolve_transform(GEO_GROUP_NAME)
     _resolve_descendant_transform(high_group, COLOR_VARIATION_HIDDEN_PLANE)
+    return camera, material
+
+
+def validate_opacity_setup():
+    """Check the opacity shader, its AOV writer, and render scene nodes."""
+    _ensure_arnold_options()
+    camera = _resolve_camera()
+    material = _resolve_material_by_name(OPACITY_MATERIAL)
+    _resolve_material_shading_group(material)
+    high_group = _resolve_transform(GEO_GROUP_NAME)
+    _resolve_descendant_transform(high_group, COLOR_VARIATION_HIDDEN_PLANE)
+
+    opacity_writers = []
+    for node in (
+        cmds.listConnections(
+            material + ".baseColor",
+            source=True,
+            destination=False,
+        )
+        or []
+    ):
+        if (
+            cmds.nodeType(node) == "aiWriteColor"
+            and cmds.attributeQuery("aovName", node=node, exists=True)
+            and cmds.getAttr(node + ".aovName") == OPACITY_AOV
+        ):
+            opacity_writers.append(node)
+    if not opacity_writers:
+        raise RuntimeError(
+            "No aiWriteColor shader is configured for the '{}' AOV.".format(
+                OPACITY_AOV
+            )
+        )
     return camera, material
 
 
@@ -118,7 +153,7 @@ def render_color_variation(output_path, quality, source_meshes):
                     camera_shape == camera,
                 )
 
-            _enable_color_variation_aov(aov)
+            _enable_custom_aov(aov)
 
             prefix_attribute = "defaultRenderGlobals.imageFilePrefix"
             driver_attribute = "defaultArnoldDriver.aiTranslator"
@@ -161,9 +196,10 @@ def render_color_variation(output_path, quality, source_meshes):
                 )
             )
 
-        _extract_color_variation_aov(
+        _extract_rgb_aov(
             temporary_output_path,
             extracted_output_path,
+            COLOR_VARIATION_AOV,
         )
 
         try:
@@ -186,7 +222,141 @@ def render_color_variation(output_path, quality, source_meshes):
     return output_path
 
 
-def _extract_color_variation_aov(source_path, output_path):
+def render_opacity_map(output_path, quality):
+    """Render opacity using the selected Arnold quality and save an RGBA EXR."""
+    resolution, _ = apply_arnold_quality_settings(quality)
+    if os.path.splitext(output_path)[1].lower() != ".exr":
+        raise ValueError("The opacity-map render output must be an EXR file.")
+    if not os.path.isdir(os.path.dirname(output_path)):
+        raise RuntimeError(
+            "The opacity-map output folder does not exist: {}".format(
+                os.path.dirname(output_path)
+            )
+        )
+
+    display_layer = _resolve_display_layer()
+    camera = _resolve_camera()
+    material = _resolve_material_by_name(OPACITY_MATERIAL)
+    shading_group = _resolve_material_shading_group(material)
+    aov = _resolve_or_create_opacity_aov()
+    high_group = _resolve_transform(GEO_GROUP_NAME)
+    hidden_plane = _resolve_descendant_transform(
+        high_group, COLOR_VARIATION_HIDDEN_PLANE
+    )
+    xgen_descriptions = cmds.ls(type="xgmDescription", long=True) or []
+    xgen_collections = _resolve_xgen_collections(xgen_descriptions)
+    camera_shapes = cmds.ls(type="camera", long=True) or []
+    if not xgen_collections:
+        raise RuntimeError("No XGen collections with descriptions were found.")
+
+    with tempfile.TemporaryDirectory(
+        prefix="vfs_arnold_opacity_"
+    ) as temporary_directory:
+        temporary_stem = os.path.join(temporary_directory, "opacity_map")
+        temporary_output_path = temporary_stem + ".exr"
+        extracted_output_path = os.path.join(
+            temporary_directory,
+            "opacity_map_aov.exr",
+        )
+
+        with ExitStack() as cleanup:
+            _set_temporary_visibility(cleanup, display_layer, False)
+            _set_temporary_visibility(cleanup, high_group, True)
+            for description in xgen_descriptions:
+                _set_temporary_visibility(cleanup, description, True)
+            for collection in xgen_collections:
+                _set_temporary_visibility(cleanup, collection, True)
+                _assign_material_temporarily(
+                    cleanup,
+                    collection,
+                    shading_group,
+                )
+
+            cmds.setAttr(hidden_plane + ".visibility", False)
+
+            for camera_shape in camera_shapes:
+                renderable = bool(cmds.getAttr(camera_shape + ".renderable"))
+                cleanup.callback(
+                    cmds.setAttr,
+                    camera_shape + ".renderable",
+                    renderable,
+                )
+                cmds.setAttr(
+                    camera_shape + ".renderable",
+                    camera_shape == camera,
+                )
+
+            _enable_custom_aov(aov)
+            _set_temporary_string(
+                cleanup,
+                "defaultRenderGlobals.imageFilePrefix",
+                temporary_stem,
+            )
+            _set_temporary_string(
+                cleanup,
+                "defaultArnoldDriver.aiTranslator",
+                "exr",
+            )
+            # Match the cheatsheet's Save Image Options setting.
+            _set_temporary_int(
+                cleanup,
+                "defaultArnoldDriver.colorManagement",
+                0,
+            )
+            _set_temporary_bool(
+                cleanup,
+                "defaultArnoldDriver.mergeAOVs",
+                True,
+            )
+            _update_arnold_render_view(resolution, camera, OPACITY_AOV)
+
+            cursor_was_visible = cmds.waitCursor(query=True, state=True)
+            cleanup.callback(cmds.waitCursor, state=cursor_was_visible)
+            cmds.waitCursor(state=True)
+            cmds.arnoldRender(
+                width=resolution,
+                height=resolution,
+                camera=camera,
+                saveToRenderView="0",
+            )
+
+        if (
+            not os.path.isfile(temporary_output_path)
+            or os.path.getsize(temporary_output_path) == 0
+        ):
+            raise RuntimeError(
+                "Arnold did not create the opacity-map render for '{}'.".format(
+                    output_path
+                )
+            )
+
+        _extract_rgb_aov(
+            temporary_output_path,
+            extracted_output_path,
+            OPACITY_AOV,
+            alpha_channel="A",
+        )
+        try:
+            # Move outside Maya's token parser; user paths may contain brackets.
+            shutil.move(extracted_output_path, output_path)
+        except OSError as error:
+            raise RuntimeError(
+                "Could not move the opacity render to '{}': {}".format(
+                    output_path,
+                    error,
+                )
+            ) from error
+
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise RuntimeError(
+            "Arnold did not create the opacity-map render at '{}'.".format(
+                output_path
+            )
+        )
+    return output_path
+
+
+def _extract_rgb_aov(source_path, output_path, aov_name, alpha_channel=None):
     plugin_path = cmds.pluginInfo("mtoa", query=True, path=True)
     plugin_directory = os.path.dirname(os.path.dirname(plugin_path))
     oiiotool = os.path.join(plugin_directory, "bin", "oiiotool.exe")
@@ -195,45 +365,70 @@ def _extract_color_variation_aov(source_path, output_path):
     if not oiiotool:
         raise RuntimeError(
             "Could not find Arnold's oiiotool.exe to extract the "
-            "color-variation AOV."
+            "'{}' AOV.".format(aov_name)
         )
 
     source_channels = _read_exr_channels(oiiotool, source_path)
     required_channels = {
-        "{}.R".format(COLOR_VARIATION_AOV),
-        "{}.G".format(COLOR_VARIATION_AOV),
-        "{}.B".format(COLOR_VARIATION_AOV),
+        "{}.R".format(aov_name),
+        "{}.G".format(aov_name),
+        "{}.B".format(aov_name),
     }
     missing_channels = sorted(required_channels.difference(source_channels))
+    if alpha_channel and alpha_channel not in source_channels:
+        alpha_candidates = [
+            channel
+            for channel in source_channels
+            if channel.endswith(".A")
+            and not channel.startswith(aov_name + ".")
+        ]
+        if alpha_channel == "A" and alpha_candidates:
+            alpha_channel = alpha_candidates[0]
+        else:
+            missing_channels.append(alpha_channel)
+            missing_channels.sort()
     if missing_channels:
         raise RuntimeError(
-            "Arnold's EXR is missing the expected color-variation channels "
+            "Arnold's EXR is missing the expected '{}' channels "
             "{}; found: {}.".format(
+                aov_name,
                 ", ".join(missing_channels),
                 ", ".join(source_channels),
             )
         )
 
     aov_channels = ",".join(
-        "{}.{}".format(COLOR_VARIATION_AOV, channel)
+        "{}.{}".format(aov_name, channel)
         for channel in ("R", "G", "B")
     )
-    command = [
-        oiiotool,
-        source_path,
-        "--ch",
-        aov_channels,
-        "--create",
-        "{TOP.width}x{TOP.height}",
-        "1",
-        "--addc",
-        "1",
-        "--chappend",
-        "--chnames",
-        "R,G,B,A",
-        "-o",
-        output_path,
-    ]
+    if alpha_channel:
+        command = [
+            oiiotool,
+            source_path,
+            "--ch",
+            aov_channels + "," + alpha_channel,
+            "--chnames",
+            "R,G,B,A",
+            "-o",
+            output_path,
+        ]
+    else:
+        command = [
+            oiiotool,
+            source_path,
+            "--ch",
+            aov_channels,
+            "--create",
+            "{TOP.width}x{TOP.height}",
+            "1",
+            "--addc",
+            "1",
+            "--chappend",
+            "--chnames",
+            "R,G,B,A",
+            "-o",
+            output_path,
+        ]
     result = subprocess.run(
         command,
         stdout=subprocess.PIPE,
@@ -243,14 +438,14 @@ def _extract_color_variation_aov(source_path, output_path):
     if result.returncode:
         raise RuntimeError(
             "Could not extract Arnold AOV '{}': {}".format(
-                COLOR_VARIATION_AOV,
+                aov_name,
                 result.stdout.strip(),
             )
         )
     if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
         raise RuntimeError(
             "Arnold AOV '{}' extraction did not create an EXR.".format(
-                COLOR_VARIATION_AOV
+                aov_name
             )
         )
     output_channels = _read_exr_channels(oiiotool, output_path)
@@ -305,6 +500,56 @@ def _set_temporary_visibility(cleanup, node, visible):
     cmds.setAttr(attribute, visible)
 
 
+def _assign_material_temporarily(cleanup, collection, shading_group):
+    previous_shading_groups = [
+        node
+        for node in (cmds.listSets(object=collection, type=1) or [])
+        if cmds.nodeType(node) == "shadingEngine"
+        and node != shading_group
+    ]
+    cleanup.callback(
+        _restore_collection_material,
+        collection,
+        shading_group,
+        previous_shading_groups,
+    )
+    cmds.sets(collection, edit=True, forceElement=shading_group)
+
+
+def _restore_collection_material(collection, temporary_shading_group, previous):
+    try:
+        cmds.sets(
+            collection,
+            edit=True,
+            remove=temporary_shading_group,
+        )
+    except RuntimeError:
+        pass
+    for shading_group in previous:
+        if cmds.objExists(shading_group):
+            cmds.sets(collection, edit=True, addElement=shading_group)
+
+
+def _resolve_xgen_collections(descriptions):
+    collections = []
+    for description in descriptions:
+        description_transforms = cmds.listRelatives(
+            description,
+            parent=True,
+            fullPath=True,
+        ) or []
+        if not description_transforms:
+            continue
+        collection_transforms = cmds.listRelatives(
+            description_transforms[0],
+            parent=True,
+            fullPath=True,
+        ) or []
+        if collection_transforms and collection_transforms[0] not in collections:
+            collections.append(collection_transforms[0])
+    return collections
+
+
 def _set_temporary_bool(cleanup, attribute, value):
     previous_value = bool(cmds.getAttr(attribute))
     cleanup.callback(cmds.setAttr, attribute, previous_value)
@@ -317,7 +562,7 @@ def _set_temporary_int(cleanup, attribute, value):
     cmds.setAttr(attribute, value)
 
 
-def _enable_color_variation_aov(aov):
+def _enable_custom_aov(aov):
     enabled_attribute = aov.node + ".enabled"
     if not cmds.getAttr(enabled_attribute):
         cmds.setAttr(enabled_attribute, True)
@@ -372,6 +617,42 @@ def _resolve_color_variation_aov():
             )
         )
     return matches[0]
+
+
+def _resolve_or_create_opacity_aov():
+    import mtoa.aovs
+
+    interface = mtoa.aovs.AOVInterface()
+    global_matches = [
+        aov
+        for aov in interface.getAOVs()
+        if aov.name == OPACITY_AOV and not aov.layerName
+    ]
+    if len(global_matches) > 1:
+        raise RuntimeError(
+            "Expected one Arnold AOV named '{}'; found {}.".format(
+                OPACITY_AOV,
+                len(global_matches),
+            )
+        )
+    if global_matches:
+        aov = global_matches[0]
+    else:
+        aov = interface.addAOV(OPACITY_AOV, aovType="rgb")
+        if cmds.objExists(aov.node + ".globalAov"):
+            cmds.setAttr(aov.node + ".globalAov", True)
+
+    expected_type = dict(mtoa.aovs.TYPES)["rgb"]
+    # An AOV may already exist with a different output type, and some Maya/MtoA
+    # builds keep the default type when adding an AOV through AOVInterface.
+    # Explicitly set the node's enum so the shader writer and EXR extraction
+    # both receive the required RGB channels.
+    cmds.setAttr(aov.node + ".type", expected_type)
+    if cmds.getAttr(aov.node + ".type") != expected_type:
+        raise RuntimeError(
+            "The '{}' Arnold AOV must use RGB output.".format(OPACITY_AOV)
+        )
+    return aov
 
 
 def _resolve_camera():
@@ -435,6 +716,10 @@ def _resolve_descendant_transform(parent, name):
 
 
 def _resolve_material():
+    return _resolve_material_by_name(COLOR_VARIATION_MATERIAL)
+
+
+def _resolve_material_by_name(material_name):
     materials = [
         material
         for material in cmds.ls(materials=True) or []
@@ -442,18 +727,18 @@ def _resolve_material():
     matches = [
         material
         for material in materials
-        if _leaf_name(material) == COLOR_VARIATION_MATERIAL
+        if _leaf_name(material) == material_name
     ]
     if not matches:
         matches = [
             material
             for material in materials
-            if _is_numbered_name(_leaf_name(material), COLOR_VARIATION_MATERIAL)
+            if _is_numbered_name(_leaf_name(material), material_name)
         ]
     if len(matches) != 1:
         raise RuntimeError(
             "Expected one material named '{}'; found {}.".format(
-                COLOR_VARIATION_MATERIAL,
+                material_name,
                 len(matches),
             )
         )
