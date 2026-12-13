@@ -11,6 +11,7 @@ from characters.xgen_template.constants import (
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     DROPDOWN_MENUS,
+    FIELD_COLOR,
     FOOTER_AUTHOR,
     FOOTER_HELP,
     FOOTER_TOOLTIPS_TOGGLE,
@@ -113,9 +114,11 @@ def style_render_folder_controls(has_folder_path):
         if has_folder_path
         else "rgb({}, {}, {})".format(*_PLACEHOLDER_TEXT_COLOR)
     )
+    field_rgb = tuple(int(round(component * 255)) for component in FIELD_COLOR)
+    normal_background = "rgb({}, {}, {})".format(*field_rgb)
     location_button.setStyleSheet(
         "QToolButton, QPushButton {{ "
-        "background-color: rgb(66, 66, 66); color: {}; "
+        "background-color: {}; color: {}; "
         "border: 1px solid rgb(88, 88, 88); font-weight: bold; "
         "padding: 1px 4px; }}"
         "QToolButton:hover, QPushButton:hover {{ "
@@ -124,7 +127,7 @@ def style_render_folder_controls(has_folder_path):
         "QToolButton:pressed, QPushButton:pressed {{ "
         "background-color: rgb(51, 49, 77); "
         "border: 1px solid rgb(33, 31, 59); color: white; }}"
-        .format(text_color)
+        .format(normal_background, text_color)
     )
     icon_button.setStyleSheet(
         "QToolButton, QPushButton {{ "

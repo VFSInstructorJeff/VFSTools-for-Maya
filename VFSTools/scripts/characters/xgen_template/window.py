@@ -705,7 +705,7 @@ def _render_textures_from_window(*_):
 def _refresh_render_folder_display(*_):
     folder_path = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
     display_path = (
-        condensed_folder_path(folder_path, collapse_parent_steps=True)
+        condensed_folder_path(folder_path, last_folder_only=True)
         if folder_path
         else RENDER_FOLDER_PLACEHOLDER
     )
