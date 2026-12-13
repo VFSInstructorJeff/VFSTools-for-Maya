@@ -99,6 +99,18 @@ NORMAL_BAKE_SAMPLING_OPTIONS = (
 )
 NORMAL_BAKE_DEFAULT_RESOLUTION = "512"
 NORMAL_BAKE_DEFAULT_SAMPLING = "Preview (1x1)"
+ARNOLD_COLOR_RENDER_SETTINGS = (
+    ("Preview (1x1)", 256, 6),
+    ("Low (2x2)", 1024, 6),
+    ("Medium (4x4)", 2048, 6),
+    ("High (8x8)", 4096, 6),
+)
+COLOR_VARIATION_DISPLAY_LAYER = "BAKE_NM_HIGH_GROUP_LYR"
+COLOR_VARIATION_AOV = "SF6_ALBD_ColorVariation"
+COLOR_VARIATION_MATERIAL = "SF6_ALBD_ColorVariation_Collection"
+COLOR_VARIATION_CAMERA = "ArnoldRenderTopCamera"
+COLOR_VARIATION_HIDDEN_PLANE = "BAKE_NM_UV_PLANE2"
+COLOR_VARIATION_OUTPUT_FILENAME = "SF6_ALBD_ColorVariation.exr"
 
 # Templates and scene naming
 TEMPLATE_SUBDIR = os.path.join("xgen", "templates")
@@ -118,6 +130,7 @@ OPTION_VAR_RENDER_FOLDER = "xGenTools_RenderFolder"
 OPTION_VAR_RENDER_SIZE = "xGenTools_RenderSize"
 OPTION_VAR_SAMPLING_QUALITY = "xGenTools_SamplingQuality"
 OPTION_VAR_RENDER_ESTIMATE_HISTORY = "xGenTools_RenderEstimateHistory"
+OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY = "xGenTools_ArnoldRenderEstimateHistory"
 OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
 
 # Dropdown labels

@@ -131,7 +131,13 @@ def confirm_save_all_overwrites(template_filenames, new_count=0):
     )
 
 
-def confirm_render_textures_run(output_path, overwrite, existing_source_count):
+def confirm_render_textures_run(
+    normal_output_path,
+    normal_overwrite,
+    color_output_path,
+    color_overwrite,
+    existing_source_count,
+):
     notices = []
     if existing_source_count:
         noun = "mesh transform" if existing_source_count == 1 else "mesh transforms"
@@ -142,15 +148,32 @@ def confirm_render_textures_run(output_path, overwrite, existing_source_count):
             )
         )
 
-    if overwrite:
+    if normal_overwrite:
         notices.append(
             "The normal map already exists at:<br><b><i>{}</i></b><br>"
-            "It will be overwritten.".format(html.escape(output_path, quote=True))
+            "It will be overwritten.".format(
+                html.escape(normal_output_path, quote=True)
+            )
         )
     else:
         notices.append(
             "A new normal map will be created at:<br><b><i>{}</i></b>.".format(
-                html.escape(output_path, quote=True)
+                html.escape(normal_output_path, quote=True)
+            )
+        )
+
+    if color_overwrite:
+        notices.append(
+            "The Arnold color-variation EXR already exists at:<br>"
+            "<b><i>{}</i></b><br>It will be overwritten.".format(
+                html.escape(color_output_path, quote=True)
+            )
+        )
+    else:
+        notices.append(
+            "A new Arnold color-variation EXR will be created at:<br>"
+            "<b><i>{}</i></b>.".format(
+                html.escape(color_output_path, quote=True)
             )
         )
 

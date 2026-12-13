@@ -1,0 +1,487 @@
+"""Arnold color-variation render setup and execution."""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from contextlib import ExitStack
+
+import maya.cmds as cmds
+
+from characters.xgen_template.constants import (
+    ARNOLD_COLOR_RENDER_SETTINGS,
+    COLOR_VARIATION_AOV,
+    COLOR_VARIATION_CAMERA,
+    COLOR_VARIATION_DISPLAY_LAYER,
+    COLOR_VARIATION_HIDDEN_PLANE,
+    COLOR_VARIATION_MATERIAL,
+    GEO_GROUP_NAME,
+)
+
+
+def arnold_settings_for_quality(quality):
+    for label, resolution, camera_aa in ARNOLD_COLOR_RENDER_SETTINGS:
+        if quality == label:
+            return resolution, camera_aa
+    raise ValueError("Select a valid Arnold render quality.")
+
+
+def apply_arnold_quality_settings(quality):
+    resolution, camera_aa = arnold_settings_for_quality(quality)
+    _ensure_arnold_options()
+    cmds.setAttr(
+        "defaultRenderGlobals.currentRenderer", "arnold", type="string"
+    )
+    cmds.setAttr("defaultResolution.width", resolution)
+    cmds.setAttr("defaultResolution.height", resolution)
+    cmds.setAttr("defaultArnoldRenderOptions.AASamples", camera_aa)
+    return resolution, camera_aa
+
+
+def _ensure_arnold_options():
+    if not cmds.pluginInfo("mtoa", query=True, loaded=True):
+        cmds.loadPlugin("mtoa", quiet=True)
+
+    import mtoa.core
+
+    mtoa.core.createOptions()
+    if not cmds.objExists("defaultArnoldRenderOptions.AASamples"):
+        raise RuntimeError("Arnold did not create its render-options node.")
+
+
+def validate_color_variation_setup():
+    _ensure_arnold_options()
+    _resolve_display_layer()
+    camera = _resolve_camera()
+    material = _resolve_material()
+    _resolve_material_shading_group(material)
+    _resolve_color_variation_aov()
+    high_group = _resolve_transform(GEO_GROUP_NAME)
+    _resolve_descendant_transform(high_group, COLOR_VARIATION_HIDDEN_PLANE)
+    return camera, material
+
+
+def render_color_variation(output_path, quality, source_meshes):
+    resolution, _ = apply_arnold_quality_settings(quality)
+    if not source_meshes:
+        raise RuntimeError("No source meshes are available for the Arnold render.")
+    if os.path.splitext(output_path)[1].lower() != ".exr":
+        raise ValueError("The color-variation render output must be an EXR file.")
+    if not os.path.isdir(os.path.dirname(output_path)):
+        raise RuntimeError(
+            "The color-variation output folder does not exist: {}".format(
+                os.path.dirname(output_path)
+            )
+        )
+
+    display_layer = _resolve_display_layer()
+    camera = _resolve_camera()
+    material = _resolve_material()
+    shading_group = _resolve_material_shading_group(material)
+    aov = _resolve_color_variation_aov()
+    high_group = _resolve_transform(GEO_GROUP_NAME)
+    hidden_plane = _resolve_descendant_transform(
+        high_group, COLOR_VARIATION_HIDDEN_PLANE
+    )
+    xgen_descriptions = cmds.ls(type="xgmDescription", long=True) or []
+    camera_shapes = cmds.ls(type="camera", long=True) or []
+
+    with tempfile.TemporaryDirectory(prefix="vfs_arnold_") as temporary_directory:
+        temporary_stem = os.path.join(temporary_directory, "color_variation")
+        temporary_output_path = temporary_stem + ".exr"
+        extracted_output_path = os.path.join(
+            temporary_directory,
+            "color_variation_aov.exr",
+        )
+
+        with ExitStack() as cleanup:
+            resolution, _ = apply_arnold_quality_settings(quality)
+
+            cmds.setAttr(display_layer + ".visibility", True)
+            _set_temporary_visibility(cleanup, high_group, True)
+            for description in xgen_descriptions:
+                _set_temporary_visibility(cleanup, description, False)
+
+            cmds.sets(source_meshes, edit=True, forceElement=shading_group)
+            cmds.setAttr(hidden_plane + ".visibility", False)
+
+            for camera_shape in camera_shapes:
+                renderable = bool(cmds.getAttr(camera_shape + ".renderable"))
+                cleanup.callback(
+                    cmds.setAttr,
+                    camera_shape + ".renderable",
+                    renderable,
+                )
+                cmds.setAttr(
+                    camera_shape + ".renderable",
+                    camera_shape == camera,
+                )
+
+            _enable_color_variation_aov(aov)
+
+            prefix_attribute = "defaultRenderGlobals.imageFilePrefix"
+            driver_attribute = "defaultArnoldDriver.aiTranslator"
+            _set_temporary_string(
+                cleanup,
+                prefix_attribute,
+                temporary_stem,
+            )
+            _set_temporary_string(cleanup, driver_attribute, "exr")
+            # Match Save Image Options with Apply Color Management disabled.
+            _set_temporary_int(
+                cleanup,
+                "defaultArnoldDriver.colorManagement",
+                0,
+            )
+            _set_temporary_bool(
+                cleanup,
+                "defaultArnoldDriver.mergeAOVs",
+                True,
+            )
+            _update_arnold_render_view(resolution, camera, COLOR_VARIATION_AOV)
+
+            cursor_was_visible = cmds.waitCursor(query=True, state=True)
+            cleanup.callback(cmds.waitCursor, state=cursor_was_visible)
+            cmds.waitCursor(state=True)
+            cmds.arnoldRender(
+                width=resolution,
+                height=resolution,
+                camera=camera,
+                saveToRenderView="0",
+            )
+
+        if (
+            not os.path.isfile(temporary_output_path)
+            or os.path.getsize(temporary_output_path) == 0
+        ):
+            raise RuntimeError(
+                "Arnold did not create the color-variation render for '{}'.".format(
+                    output_path
+                )
+            )
+
+        _extract_color_variation_aov(
+            temporary_output_path,
+            extracted_output_path,
+        )
+
+        try:
+            # Move outside Maya's token parser; user paths may contain brackets.
+            shutil.move(extracted_output_path, output_path)
+        except OSError as error:
+            raise RuntimeError(
+                "Could not move the Arnold render to '{}': {}".format(
+                    output_path,
+                    error,
+                )
+            ) from error
+
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise RuntimeError(
+            "Arnold did not create the color-variation render at '{}'.".format(
+                output_path
+            )
+        )
+    return output_path
+
+
+def _extract_color_variation_aov(source_path, output_path):
+    plugin_path = cmds.pluginInfo("mtoa", query=True, path=True)
+    plugin_directory = os.path.dirname(os.path.dirname(plugin_path))
+    oiiotool = os.path.join(plugin_directory, "bin", "oiiotool.exe")
+    if not os.path.isfile(oiiotool):
+        oiiotool = shutil.which("oiiotool")
+    if not oiiotool:
+        raise RuntimeError(
+            "Could not find Arnold's oiiotool.exe to extract the "
+            "color-variation AOV."
+        )
+
+    source_channels = _read_exr_channels(oiiotool, source_path)
+    required_channels = {
+        "A",
+        "{}.R".format(COLOR_VARIATION_AOV),
+        "{}.G".format(COLOR_VARIATION_AOV),
+        "{}.B".format(COLOR_VARIATION_AOV),
+    }
+    missing_channels = sorted(required_channels.difference(source_channels))
+    if missing_channels:
+        raise RuntimeError(
+            "Arnold's EXR is missing the expected color-variation channels "
+            "{}; found: {}.".format(
+                ", ".join(missing_channels),
+                ", ".join(source_channels),
+            )
+        )
+
+    aov_channels = ",".join(
+        "{}.{}".format(COLOR_VARIATION_AOV, channel)
+        for channel in ("R", "G", "B")
+    )
+    command = [
+        oiiotool,
+        source_path,
+        "--ch",
+        aov_channels + ",A",
+        "--chnames",
+        "R,G,B,A",
+        "-o",
+        output_path,
+    ]
+    result = subprocess.run(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            "Could not extract Arnold AOV '{}': {}".format(
+                COLOR_VARIATION_AOV,
+                result.stdout.strip(),
+            )
+        )
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise RuntimeError(
+            "Arnold AOV '{}' extraction did not create an EXR.".format(
+                COLOR_VARIATION_AOV
+            )
+        )
+    output_channels = _read_exr_channels(oiiotool, output_path)
+    if output_channels != ["R", "G", "B", "A"]:
+        raise RuntimeError(
+            "Extracted color-variation EXR has unexpected channels: {}.".format(
+                ", ".join(output_channels)
+            )
+        )
+
+
+def _read_exr_channels(oiiotool, path):
+    result = subprocess.run(
+        [oiiotool, "--info", "-v", path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            "Could not inspect Arnold EXR '{}': {}".format(
+                path,
+                result.stdout.strip(),
+            )
+        )
+    for line in result.stdout.splitlines():
+        if "channel list:" in line:
+            return [
+                channel.strip()
+                for channel in line.split("channel list:", 1)[1].split(",")
+            ]
+    raise RuntimeError(
+        "Could not read the channel list from Arnold EXR '{}'.".format(path)
+    )
+
+
+def _set_temporary_string(cleanup, attribute, value):
+    previous_value = cmds.getAttr(attribute)
+    cleanup.callback(
+        cmds.setAttr,
+        attribute,
+        "" if previous_value is None else previous_value,
+        type="string",
+    )
+    cmds.setAttr(attribute, value, type="string")
+
+
+def _set_temporary_visibility(cleanup, node, visible):
+    attribute = node + ".visibility"
+    previous_value = bool(cmds.getAttr(attribute))
+    cleanup.callback(cmds.setAttr, attribute, previous_value)
+    cmds.setAttr(attribute, visible)
+
+
+def _set_temporary_bool(cleanup, attribute, value):
+    previous_value = bool(cmds.getAttr(attribute))
+    cleanup.callback(cmds.setAttr, attribute, previous_value)
+    cmds.setAttr(attribute, value)
+
+
+def _set_temporary_int(cleanup, attribute, value):
+    previous_value = int(cmds.getAttr(attribute))
+    cleanup.callback(cmds.setAttr, attribute, previous_value)
+    cmds.setAttr(attribute, value)
+
+
+def _enable_color_variation_aov(aov):
+    enabled_attribute = aov.node + ".enabled"
+    if not cmds.getAttr(enabled_attribute):
+        cmds.setAttr(enabled_attribute, True)
+
+    aov_mode_attribute = "defaultArnoldRenderOptions.aovMode"
+    if not cmds.objExists(aov_mode_attribute):
+        raise RuntimeError("Arnold AOV output mode is unavailable.")
+    if not cmds.getAttr(aov_mode_attribute):
+        cmds.setAttr(aov_mode_attribute, True)
+
+
+def _update_arnold_render_view(resolution, camera, aov_name):
+    cmds.arnoldRenderView(mode="open", w=resolution, h=resolution)
+    cmds.arnoldRenderView(updateCameraList=True)
+    cmds.arnoldRenderView(option=("Add Camera", camera))
+    cmds.arnoldRenderView(option=("Camera", camera))
+    cmds.arnoldRenderView(option=("AOV", aov_name))
+    cmds.arnoldRenderView(option=("Update Full Scene", "1"))
+
+
+def _resolve_display_layer():
+    matches = [
+        layer
+        for layer in (cmds.ls(type="displayLayer") or [])
+        if _leaf_name(layer) == COLOR_VARIATION_DISPLAY_LAYER
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one Maya display layer named '{}'; found {}.".format(
+                COLOR_VARIATION_DISPLAY_LAYER,
+                len(matches),
+            )
+        )
+    return matches[0]
+
+
+def _resolve_color_variation_aov():
+    import mtoa.aovs
+
+    aovs = [
+        aov
+        for aov in mtoa.aovs.AOVInterface().getAOVs()
+        if aov.name == COLOR_VARIATION_AOV
+    ]
+    global_matches = [aov for aov in aovs if not aov.layerName]
+    matches = global_matches or aovs
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one Arnold AOV named '{}'; found {}.".format(
+                COLOR_VARIATION_AOV,
+                len(matches),
+            )
+        )
+    return matches[0]
+
+
+def _resolve_camera():
+    matches = []
+    for shape in cmds.ls(type="camera", long=True) or []:
+        parents = cmds.listRelatives(shape, parent=True, fullPath=True) or []
+        shape_name = _leaf_name(shape)
+        parent_name = _leaf_name(parents[0]) if parents else ""
+        if (
+            _is_named_node(shape_name, COLOR_VARIATION_CAMERA)
+            or _is_named_node(
+                shape_name,
+                COLOR_VARIATION_CAMERA + "Shape",
+            )
+            or _is_named_node(parent_name, COLOR_VARIATION_CAMERA)
+        ):
+            matches.append(shape)
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one camera named '{}'; found {}.".format(
+                COLOR_VARIATION_CAMERA,
+                len(matches),
+            )
+        )
+    return matches[0]
+
+
+def _resolve_transform(name):
+    matches = cmds.ls(name, type="transform", long=True) or []
+    matches = [node for node in matches if _leaf_name(node) == name]
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one transform named '{}'; found {}.".format(
+                name,
+                len(matches),
+            )
+        )
+    return matches[0]
+
+
+def _resolve_descendant_transform(parent, name):
+    descendants = (
+        cmds.listRelatives(
+            parent,
+            allDescendents=True,
+            type="transform",
+            fullPath=True,
+        )
+        or []
+    )
+    matches = [node for node in descendants if _leaf_name(node) == name]
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one '{}' transform under '{}'; found {}.".format(
+                name,
+                parent,
+                len(matches),
+            )
+        )
+    return matches[0]
+
+
+def _resolve_material():
+    materials = [
+        material
+        for material in cmds.ls(materials=True) or []
+    ]
+    matches = [
+        material
+        for material in materials
+        if _leaf_name(material) == COLOR_VARIATION_MATERIAL
+    ]
+    if not matches:
+        matches = [
+            material
+            for material in materials
+            if _is_numbered_name(_leaf_name(material), COLOR_VARIATION_MATERIAL)
+        ]
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one material named '{}'; found {}.".format(
+                COLOR_VARIATION_MATERIAL,
+                len(matches),
+            )
+        )
+    return matches[0]
+
+
+def _resolve_material_shading_group(material):
+    shading_groups = sorted(
+        set(
+            cmds.listConnections(
+                material,
+                source=False,
+                destination=True,
+                type="shadingEngine",
+            )
+            or []
+        )
+    )
+    if len(shading_groups) != 1:
+        raise RuntimeError(
+            "Material '{}' must connect to exactly one shading group; found {}."
+            .format(material, len(shading_groups))
+        )
+    return shading_groups[0]
+
+
+def _leaf_name(node):
+    return node.rsplit("|", 1)[-1].split(":")[-1]
+
+
+def _is_named_node(candidate, name):
+    return candidate == name or _is_numbered_name(candidate, name)
+
+
+def _is_numbered_name(candidate, name):
+    return re.fullmatch(re.escape(name) + r"\d+", candidate) is not None

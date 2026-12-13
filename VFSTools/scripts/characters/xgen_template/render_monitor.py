@@ -1,4 +1,4 @@
-"""A separate Qt window for approximate render timing while Maya is busy baking."""
+"""A separate Qt window for approximate bake and render timing."""
 
 import json
 import os
@@ -10,6 +10,7 @@ import time
 
 
 _INITIAL_SECONDS_PER_WORK_UNIT = 5.0
+ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT = 67.0
 _MAX_ESTIMATE_SAMPLES = 12
 
 
@@ -24,9 +25,26 @@ def normal_map_work_units(resolution, supersampling, source_face_count):
     return pixel_scale * sample_scale * geometry_scale
 
 
-def estimate_duration_seconds(work_units, samples):
+def arnold_render_work_units(resolution, camera_aa, source_face_count):
+    """Estimate Arnold cost relative to a 4096px, AA 6 render."""
+    if resolution <= 0 or camera_aa < 0 or source_face_count < 0:
+        raise ValueError("Arnold estimate inputs must be non-negative.")
+
+    pixel_scale = (float(resolution) / 4096.0) ** 2
+    sample_scale = ((float(camera_aa) + 1.0) / 7.0) ** 2
+    geometry_scale = max(float(source_face_count), 100000.0) / 100000.0
+    return pixel_scale * sample_scale * geometry_scale
+
+
+def estimate_duration_seconds(
+    work_units,
+    samples,
+    initial_seconds_per_work_unit=_INITIAL_SECONDS_PER_WORK_UNIT,
+):
     if work_units <= 0:
-        raise ValueError("Normal-map work units must be greater than zero.")
+        raise ValueError("Render work units must be greater than zero.")
+    if initial_seconds_per_work_unit <= 0:
+        raise ValueError("Initial estimate rate must be greater than zero.")
 
     rates = []
     for sample in samples:
@@ -42,9 +60,9 @@ def estimate_duration_seconds(work_units, samples):
 
     if rates:
         seconds = statistics.median(rates) * work_units
-        confidence = "Based on {} previous bake(s)".format(len(rates))
+        confidence = "Based on {} previous timing sample(s)".format(len(rates))
     else:
-        seconds = _INITIAL_SECONDS_PER_WORK_UNIT * work_units
+        seconds = initial_seconds_per_work_unit * work_units
         confidence = "First-run baseline; low confidence"
 
     return max(1, int(round(seconds))), confidence
@@ -80,6 +98,17 @@ def _format_duration(seconds):
     return "{:02d}:{:02d}".format(minutes, seconds)
 
 
+def _format_settings(resolution, quality, arnold_resolution, camera_aa):
+    settings = "{} x {} / {}".format(resolution, resolution, quality)
+    if arnold_resolution is not None and camera_aa is not None:
+        settings += " | Arnold {} x {} / AA {}".format(
+            arnold_resolution,
+            arnold_resolution,
+            camera_aa,
+        )
+    return settings
+
+
 def _write_json(path, value):
     temporary_path = "{}.{}.tmp".format(path, os.getpid())
     with open(temporary_path, "w", encoding="utf-8") as output_file:
@@ -113,7 +142,13 @@ def _remove_temporary_files(paths):
 class RenderProgressMonitor(object):
     """Launch and update an independent countdown window outside Maya's UI thread."""
 
-    def __init__(self, resolution, quality):
+    def __init__(
+        self,
+        resolution,
+        quality,
+        arnold_resolution=None,
+        camera_aa=None,
+    ):
         descriptor, self.state_path = tempfile.mkstemp(
             prefix="xgentools-render-", suffix=".json"
         )
@@ -125,14 +160,16 @@ class RenderProgressMonitor(object):
         self.state = {
             "status": "running",
             "phase": "convert",
-            "phase_label": "Step 1/2: Converting XGen descriptions",
+            "phase_label": "Step 1/3: Converting XGen descriptions",
             "started_at": now,
             "phase_started_at": now,
-            "bake_started_at": None,
             "estimated_seconds": None,
             "estimate_confidence": "",
-            "settings": "{} x {} / {}".format(
-                resolution, resolution, quality
+            "settings": _format_settings(
+                resolution,
+                quality,
+                arnold_resolution,
+                camera_aa,
             ),
             "parent_pid": os.getpid(),
         }
@@ -207,22 +244,36 @@ class RenderProgressMonitor(object):
             {
                 "status": "running",
                 "phase": "bake",
-                "phase_label": "Step 2/2: Baking normal map",
+                "phase_label": "Step 2/3: Baking normal map",
                 "phase_started_at": now,
-                "bake_started_at": now,
                 "estimated_seconds": int(estimated_seconds),
                 "estimate_confidence": confidence,
             }
         )
         _write_json(self.state_path, self.state)
 
-    def finish(self, success, message, bake_seconds=None):
+    def start_arnold_render(self, estimated_seconds, confidence):
+        now = time.time()
+        self.state.update(
+            {
+                "status": "running",
+                "phase": "arnold_render",
+                "phase_label": "Step 3/3: Rendering color variation with Arnold",
+                "phase_started_at": now,
+                "estimated_seconds": int(estimated_seconds),
+                "estimate_confidence": confidence,
+            }
+        )
+        _write_json(self.state_path, self.state)
+
+    def finish(self, success, message, bake_seconds=None, render_seconds=None):
         self.state.update(
             {
                 "status": "complete" if success else "failed",
                 "phase_label": message,
                 "finished_at": time.time(),
                 "bake_seconds": bake_seconds,
+                "render_seconds": render_seconds,
             }
         )
         _write_json(self.state_path, self.state)
@@ -312,7 +363,7 @@ def _monitor_main(state_path, ready_path):
             tool_window = _enum_value(QtCore.Qt, "Tool", "WindowType")
             self.setWindowFlags(self.windowFlags() | always_on_top | tool_window)
             self.setWindowTitle("Render Textures Progress")
-            self.setMinimumWidth(390)
+            self.setMinimumWidth(440)
             self.setStyleSheet(
                 "QDialog { background: #2b2b2b; color: #eeeeee; }"
                 "QLabel { color: #eeeeee; }"
@@ -342,7 +393,7 @@ def _monitor_main(state_path, ready_path):
             layout.addWidget(self.estimate_label)
 
             self.note_label = QtWidgets.QLabel(
-                "Countdown is an estimate, not measured bake progress."
+                "Countdown is an estimate, not measured render progress."
             )
             self.note_label.setStyleSheet("color: #aaaaaa;")
             layout.addWidget(self.note_label)
@@ -387,10 +438,22 @@ def _monitor_main(state_path, ready_path):
                     )
                     if success:
                         bake_seconds = state.get("bake_seconds")
+                        render_seconds = state.get("render_seconds")
+                        actual_times = []
                         if bake_seconds is not None:
+                            actual_times.append(
+                                "Bake: {}".format(_format_duration(bake_seconds))
+                            )
+                        if render_seconds is not None:
+                            actual_times.append(
+                                "Arnold: {}".format(
+                                    _format_duration(render_seconds)
+                                )
+                            )
+                        if actual_times:
                             self.estimate_label.setText(
-                                "Actual bake time: {}".format(
-                                    _format_duration(bake_seconds)
+                                "Actual times - {}".format(
+                                    "; ".join(actual_times)
                                 )
                             )
                         self.note_label.setText(
@@ -407,27 +470,32 @@ def _monitor_main(state_path, ready_path):
                 return
 
             phase = state.get("phase")
-            bake_started_at = state.get("bake_started_at")
             estimate = state.get("estimated_seconds")
-            if phase == "bake" and bake_started_at and estimate:
+            phase_started_at = state.get("phase_started_at")
+            if (
+                phase in ("bake", "arnold_render")
+                and phase_started_at
+                and estimate
+            ):
                 self.progress_bar.setFormat("Estimated %p%")
-                bake_elapsed = max(0, now - bake_started_at)
-                remaining = estimate - bake_elapsed
+                phase_elapsed = max(0, now - phase_started_at)
+                remaining = estimate - phase_elapsed
                 if remaining > 0:
                     self.estimate_label.setText(
-                        "Approx. remaining: {} (initial estimate: {})".format(
+                        "Approx. stage time remaining: {} "
+                        "(initial estimate: {})".format(
                             _format_duration(remaining),
                             _format_duration(estimate),
                         )
                     )
                 else:
                     self.estimate_label.setText(
-                        "Estimate exceeded by {}; bake is still running.".format(
+                        "Estimate exceeded by {}; render is still running.".format(
                             _format_duration(-remaining)
                         )
                     )
                 self.progress_bar.setValue(
-                    min(95, int(95 * bake_elapsed / estimate))
+                    min(95, int(95 * phase_elapsed / estimate))
                 )
                 confidence = state.get("estimate_confidence")
                 if confidence:
@@ -436,7 +504,7 @@ def _monitor_main(state_path, ready_path):
                     )
             else:
                 self.estimate_label.setText(
-                    "Bake countdown starts after geometry conversion."
+                    "A stage countdown starts when rendering begins."
                 )
                 self.progress_bar.setValue(0)
                 self.progress_bar.setFormat("Preparing")

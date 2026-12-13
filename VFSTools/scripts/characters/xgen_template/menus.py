@@ -4,6 +4,7 @@ import os
 
 import maya.cmds as cmds
 
+from characters.xgen_template.arnold_render import apply_arnold_quality_settings
 from characters.xgen_template.constants import (
     GENERATION_GROUP_NAME,
     GEO_GROUP_NAME,
@@ -132,6 +133,15 @@ def persist_sampling_quality_selection(*_):
         tuple(label for label, _ in NORMAL_BAKE_SAMPLING_OPTIONS),
         OPTION_VAR_SAMPLING_QUALITY,
     )
+    quality = cmds.optionMenu(MENU_SAMPLING_QUALITY, query=True, value=True)
+    try:
+        apply_arnold_quality_settings(quality)
+    except RuntimeError as error:
+        cmds.warning(
+            "[X-Gen Template Tool] Could not apply Arnold quality settings: "
+            "{}".format(error)
+        )
+        raise
 
 
 def persist_from_prefix_selection(*_):

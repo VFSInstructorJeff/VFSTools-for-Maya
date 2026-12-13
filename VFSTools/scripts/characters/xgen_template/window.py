@@ -7,8 +7,15 @@ import time
 import maya.cmds as cmds
 
 from characters.xgen_template.apply import apply_template, clean_start
+from characters.xgen_template.arnold_render import (
+    apply_arnold_quality_settings,
+    arnold_settings_for_quality,
+    render_color_variation,
+    validate_color_variation_setup,
+)
 from characters.xgen_template.constants import (
     APPLY_ROW_COLOR,
+    COLOR_VARIATION_OUTPUT_FILENAME,
     BUTTON_CLEAN_START,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
@@ -47,6 +54,7 @@ from characters.xgen_template.constants import (
     NORMAL_BAKE_TARGET_NAMES,
     NORMAL_BAKE_UV_SET,
     OPTION_VAR_RENDER_ESTIMATE_HISTORY,
+    OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
     OPTION_VAR_RENDER_FOLDER,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
@@ -118,8 +126,10 @@ from characters.xgen_template.prefs import (
     write_option_var_string,
 )
 from characters.xgen_template.render_monitor import (
+    ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT,
     RenderProgressMonitor,
     append_estimate_sample,
+    arnold_render_work_units,
     estimate_duration_seconds,
     normal_map_work_units,
 )
@@ -407,6 +417,23 @@ def _normal_map_output_path():
     return output_path
 
 
+def _color_variation_output_path():
+    folder_path = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
+    if not folder_path or not os.path.isdir(folder_path):
+        raise RuntimeError(
+            "Select an existing render location before rendering color variation."
+        )
+
+    output_path = os.path.normpath(
+        os.path.join(folder_path, COLOR_VARIATION_OUTPUT_FILENAME)
+    )
+    if os.path.exists(output_path) and not os.path.isfile(output_path):
+        raise RuntimeError(
+            "The color-variation output path is not a file: {}".format(output_path)
+        )
+    return output_path
+
+
 def _convert_to_geo():
     import maya.mel as mel
     import xgenm as xg
@@ -494,8 +521,10 @@ def _selected_normal_map_settings():
     return int(resolution_option), sampling_levels[sampling_option], sampling_option
 
 
-def _read_render_estimate_history():
-    serialized = read_option_var_string(OPTION_VAR_RENDER_ESTIMATE_HISTORY)
+def _read_render_estimate_history(
+    option_var=OPTION_VAR_RENDER_ESTIMATE_HISTORY,
+):
+    serialized = read_option_var_string(option_var)
     if not serialized:
         return []
     try:
@@ -517,11 +546,16 @@ def _read_render_estimate_history():
     return history
 
 
-def _record_render_estimate(work_units, bake_seconds, history):
-    updated_history = append_estimate_sample(history, work_units, bake_seconds)
+def _record_render_estimate(
+    work_units,
+    render_seconds,
+    history,
+    option_var=OPTION_VAR_RENDER_ESTIMATE_HISTORY,
+):
+    updated_history = append_estimate_sample(history, work_units, render_seconds)
     try:
         write_option_var_string(
-            OPTION_VAR_RENDER_ESTIMATE_HISTORY,
+            option_var,
             json.dumps(updated_history),
         )
     except RuntimeError as error:
@@ -533,13 +567,20 @@ def _record_render_estimate(work_units, bake_seconds, history):
 
 def _render_textures_from_window(*_):
     geometry_created = False
+    normal_map_created = False
     monitor = None
     bake_seconds = None
+    arnold_render_seconds = None
     try:
         resolution, supersampling, sampling_quality = (
             _selected_normal_map_settings()
         )
-        output_path = _normal_map_output_path()
+        arnold_resolution, camera_aa = arnold_settings_for_quality(
+            sampling_quality
+        )
+        normal_output_path = _normal_map_output_path()
+        color_output_path = _color_variation_output_path()
+        validate_color_variation_setup()
         source_group = _scene_transform_named(GEO_GROUP_NAME)
         target_transform, target_shape = _resolve_normal_map_target()
         destination_group = cmds.optionMenu(
@@ -554,20 +595,35 @@ def _render_textures_from_window(*_):
                 "is included in the bake sources.".format(GEO_GROUP_NAME)
             )
         existing_source_meshes = _mesh_transforms_under_group(source_group)
-        output_exists = os.path.isfile(output_path)
-        if existing_source_meshes or output_exists:
+        normal_output_exists = os.path.isfile(normal_output_path)
+        color_output_exists = os.path.isfile(color_output_path)
+        if (
+            existing_source_meshes
+            or normal_output_exists
+            or color_output_exists
+        ):
             if not confirm_render_textures_run(
-                output_path,
-                output_exists,
+                normal_output_path,
+                normal_output_exists,
+                color_output_path,
+                color_output_exists,
                 len(existing_source_meshes),
             ):
                 return
 
-        monitor = RenderProgressMonitor(resolution, sampling_quality)
+        arnold_resolution, camera_aa = apply_arnold_quality_settings(
+            sampling_quality
+        )
+        monitor = RenderProgressMonitor(
+            resolution,
+            sampling_quality,
+            arnold_resolution,
+            camera_aa,
+        )
         monitor.start()
         _convert_to_geo()
         geometry_created = True
-        monitor.set_phase("prepare", "Step 2/2: Preparing normal-map bake")
+        monitor.set_phase("prepare", "Step 2/3: Preparing normal-map bake")
         source_meshes = _mesh_transforms_under_group(source_group)
         if not source_meshes:
             raise RuntimeError(
@@ -603,8 +659,8 @@ def _render_textures_from_window(*_):
             estimate_history,
         )
         output_before = (
-            os.stat(output_path)
-            if os.path.isfile(output_path)
+            os.stat(normal_output_path)
+            if os.path.isfile(normal_output_path)
             else None
         )
         monitor.start_bake(estimated_seconds, estimate_confidence)
@@ -625,7 +681,7 @@ def _render_textures_from_window(*_):
                 mapSpace="tangent",
                 mapMaterials=True,
                 shadows=False,
-                filename=os.path.splitext(output_path)[0],
+                filename=os.path.splitext(normal_output_path)[0],
                 fileFormat="tif",
                 ignoreTransforms=False,
                 superSampling=supersampling,
@@ -642,32 +698,90 @@ def _render_textures_from_window(*_):
             cmds.waitCursor(state=False)
             bake_seconds = time.perf_counter() - bake_started
 
-        if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        if (
+            not os.path.isfile(normal_output_path)
+            or os.path.getsize(normal_output_path) == 0
+        ):
             raise RuntimeError(
-                "Maya did not create the normal map at '{}'.".format(output_path)
+                "Maya did not create the normal map at '{}'.".format(
+                    normal_output_path
+                )
             )
         if output_before:
-            output_after = os.stat(output_path)
+            output_after = os.stat(normal_output_path)
             if (
                 output_after.st_size == output_before.st_size
                 and output_after.st_mtime_ns == output_before.st_mtime_ns
             ):
                 raise RuntimeError(
                     "Maya did not update the existing normal map at '{}'.".format(
-                        output_path
+                        normal_output_path
                     )
                 )
 
         _record_render_estimate(work_units, bake_seconds, estimate_history)
+        normal_map_created = True
+        monitor.set_phase(
+            "prepare_arnold",
+            "Step 3/3: Preparing Arnold color-variation render",
+        )
+
+        arnold_work_units = arnold_render_work_units(
+            arnold_resolution,
+            camera_aa,
+            source_face_count,
+        )
+        arnold_estimate_history = _read_render_estimate_history(
+            OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY
+        )
+        arnold_estimated_seconds, arnold_estimate_confidence = (
+            estimate_duration_seconds(
+                arnold_work_units,
+                arnold_estimate_history,
+                ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT,
+            )
+        )
+        color_output_before = (
+            os.stat(color_output_path)
+            if os.path.isfile(color_output_path)
+            else None
+        )
+        monitor.start_arnold_render(
+            arnold_estimated_seconds,
+            arnold_estimate_confidence,
+        )
+        arnold_started = time.perf_counter()
+        render_color_variation(
+            color_output_path,
+            sampling_quality,
+            source_meshes,
+        )
+        arnold_render_seconds = time.perf_counter() - arnold_started
+
+        if color_output_before:
+            color_output_after = os.stat(color_output_path)
+            if (
+                color_output_after.st_size == color_output_before.st_size
+                and color_output_after.st_mtime_ns
+                == color_output_before.st_mtime_ns
+            ):
+                raise RuntimeError(
+                    "Arnold did not update the existing color-variation EXR at "
+                    "'{}'.".format(color_output_path)
+                )
+
+        _record_render_estimate(
+            arnold_work_units,
+            arnold_render_seconds,
+            arnold_estimate_history,
+            OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
+        )
         try:
             monitor.finish(
                 True,
-                "Render complete: {}x{} {}.".format(
-                    resolution,
-                    resolution,
-                    sampling_quality,
-                ),
-                bake_seconds,
+                "Complete: normal map and Arnold EXR are ready.",
+                bake_seconds=bake_seconds,
+                render_seconds=arnold_render_seconds,
             )
         except OSError as monitor_error:
             cmds.warning(
@@ -675,11 +789,15 @@ def _render_textures_from_window(*_):
                 "{}".format(monitor_error)
             )
         show_completion_message(
-            "Rendered {}x{} {} 8-bit normal map: {}.".format(
+            "Rendered {}x{} {} 8-bit normal map and Arnold {}x{} AA{} EXR: {}."
+            .format(
                 resolution,
                 resolution,
                 sampling_quality,
-                os.path.basename(output_path)
+                arnold_resolution,
+                arnold_resolution,
+                camera_aa,
+                os.path.basename(color_output_path),
             )
         )
     except Exception as error:
@@ -688,7 +806,8 @@ def _render_textures_from_window(*_):
                 monitor.finish(
                     False,
                     "Render failed: {}".format(error),
-                    bake_seconds,
+                    bake_seconds=bake_seconds,
+                    render_seconds=arnold_render_seconds,
                 )
             except OSError as monitor_error:
                 cmds.warning(
@@ -697,7 +816,13 @@ def _render_textures_from_window(*_):
                 )
         message = str(error)
         if geometry_created:
-            message += "\n\nStep 1 completed; the converted geometry remains in the scene."
+            message += (
+                "\n\nStep 1 completed; the converted geometry remains in the scene."
+            )
+        if normal_map_created:
+            message += (
+                "\n\nStep 2 completed; the normal map remains in the render folder."
+            )
         cmds.warning("[X-Gen Template Tool] Render Textures failed: {}".format(error))
         show_message("Render Textures Error", message, icon="critical")
 
@@ -1216,7 +1341,8 @@ def build_ui():
         _tooltip(
             235,
             "<b><i>Choose</i></b> the Transfer Maps<br>"
-            "<b><i>Sampling Quality</i></b> from Preview to High.",
+            "<b><i>Sampling Quality</i></b> from Preview to High.<br>"
+            "This also sets Arnold render size and Camera AA.",
         ),
     )
     cmds.setParent("..")
@@ -1236,9 +1362,10 @@ def build_ui():
             "<b><i>Descriptions</i></b> to polygon geometry.<br>"
             "<b><i>Step 2:</i></b> Bake from<br>"
             "<b><i>BAKE_NM_HIGH</i></b> onto <b><i>BAKE_NM_LOW</i></b><br>"
-            "using the resolution and quality in Steps 3/4.<br>"
-            "Maya writes this TIFF<br>"
-            "at 8 bits per channel.",
+            "using the render size and quality controls.<br>"
+            "<b><i>Step 3:</i></b> Assign the color-variation<br>"
+            "material, hide the bake plane, and render<br>"
+            "an Arnold EXR with the configured camera/pass.",
         ),
         _render_textures_from_window,
         pressed_color=(76, 42, 104),
