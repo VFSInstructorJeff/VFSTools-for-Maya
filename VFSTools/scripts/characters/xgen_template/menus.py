@@ -13,16 +13,24 @@ from characters.xgen_template.constants import (
     MENU_GEO_GROUP,
     MENU_GUIDE_GROUP,
     MENU_MATERIAL,
+    MENU_RENDER_SIZE,
+    MENU_SAMPLING_QUALITY,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
+    NORMAL_BAKE_DEFAULT_RESOLUTION,
+    NORMAL_BAKE_DEFAULT_SAMPLING,
+    NORMAL_BAKE_RESOLUTION_OPTIONS,
+    NORMAL_BAKE_SAMPLING_OPTIONS,
     NO_CHANGE_MATERIAL,
     OPTION_VAR_FROM_PREFIX,
     OPTION_VAR_GENERATION_GROUP,
     OPTION_VAR_GEO_GROUP,
     OPTION_VAR_GUIDE_GROUP,
     OPTION_VAR_MATERIAL,
+    OPTION_VAR_RENDER_SIZE,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
+    OPTION_VAR_SAMPLING_QUALITY,
     OPTION_VAR_TO_PREFIX,
     SELECT_GROUP_LABEL,
     SELECT_MATERIAL_LABEL,
@@ -98,6 +106,31 @@ def persist_guide_group_selection(*_):
 def persist_geo_group_selection(*_):
     _persist_menu_selection(
         MENU_GEO_GROUP, SELECT_GROUP_LABEL, OPTION_VAR_GEO_GROUP
+    )
+
+
+def _persist_fixed_option_selection(menu_name, valid_options, option_var_name):
+    value = cmds.optionMenu(menu_name, query=True, value=True)
+    if value not in valid_options:
+        raise RuntimeError(
+            "The selected value '{}' is invalid for '{}'.".format(value, menu_name)
+        )
+    write_option_var_string(option_var_name, value)
+
+
+def persist_render_size_selection(*_):
+    _persist_fixed_option_selection(
+        MENU_RENDER_SIZE,
+        NORMAL_BAKE_RESOLUTION_OPTIONS,
+        OPTION_VAR_RENDER_SIZE,
+    )
+
+
+def persist_sampling_quality_selection(*_):
+    _persist_fixed_option_selection(
+        MENU_SAMPLING_QUALITY,
+        tuple(label for label, _ in NORMAL_BAKE_SAMPLING_OPTIONS),
+        OPTION_VAR_SAMPLING_QUALITY,
     )
 
 
@@ -264,6 +297,40 @@ def refresh_geo_group_menu(*_, group_names=None):
     set_dropdown_placeholder_color(menu_name, SELECT_GROUP_LABEL)
 
 
+def _refresh_fixed_option_menu(
+    menu_name, options, option_var_name, default_value
+):
+    if not cmds.optionMenu(menu_name, exists=True):
+        return
+
+    _clear_menu(menu_name)
+    for option in options:
+        cmds.menuItem(label=option, parent=menu_name)
+
+    saved_value = read_option_var_string(option_var_name, default_value)
+    selected_value = saved_value if saved_value in options else default_value
+    cmds.optionMenu(menu_name, edit=True, value=selected_value)
+    write_option_var_string(option_var_name, selected_value)
+
+
+def refresh_render_size_menu(*_):
+    _refresh_fixed_option_menu(
+        MENU_RENDER_SIZE,
+        NORMAL_BAKE_RESOLUTION_OPTIONS,
+        OPTION_VAR_RENDER_SIZE,
+        NORMAL_BAKE_DEFAULT_RESOLUTION,
+    )
+
+
+def refresh_sampling_quality_menu(*_):
+    _refresh_fixed_option_menu(
+        MENU_SAMPLING_QUALITY,
+        tuple(label for label, _ in NORMAL_BAKE_SAMPLING_OPTIONS),
+        OPTION_VAR_SAMPLING_QUALITY,
+        NORMAL_BAKE_DEFAULT_SAMPLING,
+    )
+
+
 def refresh_material_menu(*_):
     menu_name = MENU_MATERIAL
     if not cmds.optionMenu(menu_name, exists=True):
@@ -296,6 +363,8 @@ def refresh_scene_dropdowns(*_):
     refresh_generation_group_menu(group_names=group_names)
     refresh_guide_group_menu(group_names=group_names)
     refresh_geo_group_menu(group_names=group_names)
+    refresh_render_size_menu()
+    refresh_sampling_quality_menu()
     refresh_material_menu()
 
 

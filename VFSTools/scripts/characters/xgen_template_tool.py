@@ -17,8 +17,13 @@ trailing ``_Description``). For new files, it confirms the destination and
 description list and offers to open the folder; existing files require overwrite
 confirmation. Load Template offers the template folder when no JSON files are
 available.
-The Convert to Geo section also stores a destination folder for future Arnold
-renders; choosing it only updates the saved folder preference.
+The Render Textures section converts the current XGen descriptions to geometry,
+then bakes a tangent-space normal map from BAKE_NM_HIGH onto the BAKE_NM_LOW
+target mesh. Square resolution options are 256, 512, 1024, 2048, and 4096;
+sampling options are Preview (1x1), Low (2x2), Medium (4x4), and High (8x8).
+The defaults are 512 and Preview (1x1). Maya's native surfaceSampler writes an
+8-bit/channel TIFF to the saved render location; existing output files require
+confirmation.
 """
 
 from characters.xgen_template.apply import apply_template, clean_start

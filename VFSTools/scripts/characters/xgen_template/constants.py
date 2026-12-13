@@ -16,6 +16,8 @@ MENU_FROM_PREFIX = "xGenToolsFromPrefix"
 MENU_TO_PREFIX = "xGenToolsToPrefix"
 MENU_MATERIAL = "xGenToolsApplyMaterial"
 MENU_GEO_GROUP = "xGenToolsGeoGroup"
+MENU_RENDER_SIZE = "xGenToolsRenderSize"
+MENU_SAMPLING_QUALITY = "xGenToolsSamplingQuality"
 BUTTON_RENDER_FOLDER = "xGenToolsRenderFolderButton"
 BUTTON_RENDER_LOCATION = "xGenToolsRenderLocationButton"
 RENDER_FOLDER_PLACEHOLDER = "Render location..."
@@ -27,6 +29,8 @@ DROPDOWN_MENUS = (
     MENU_TO_PREFIX,
     MENU_MATERIAL,
     MENU_GEO_GROUP,
+    MENU_RENDER_SIZE,
+    MENU_SAMPLING_QUALITY,
 )
 STEP_1 = "xGenToolsStep1"
 STEP_2 = "xGenToolsStep2"
@@ -35,12 +39,24 @@ STEP_4 = "xGenToolsStep4"
 STEP_5 = "xGenToolsStep5"
 STEP_6 = "xGenToolsStep6"
 STEP_7 = "xGenToolsStep7"
-STEP_LABELS = (STEP_1, STEP_2, STEP_3, STEP_4, STEP_5, STEP_6, STEP_7)
+STEP_8 = "xGenToolsStep8"
+STEP_9 = "xGenToolsStep9"
+STEP_LABELS = (
+    STEP_1,
+    STEP_2,
+    STEP_3,
+    STEP_4,
+    STEP_5,
+    STEP_6,
+    STEP_7,
+    STEP_8,
+    STEP_9,
+)
 BUTTON_SAVE_TEMPLATE = "xGenToolsSaveTemplateButton"
 BUTTON_SAVE_ALL_TEMPLATES = "xGenToolsSaveAllTemplatesButton"
 BUTTON_LOAD_TEMPLATE = "xGenToolsLoadButton"
 BUTTON_CLEAN_START = "xGenToolsResetButton"
-BUTTON_CONVERT_TO_GEO = "xGenToolsConvertToGeoButton"
+BUTTON_RENDER_TEXTURES = "xGenToolsRenderTexturesButton"
 FOOTER_HELP = "xGenToolsFooterHelp"
 FOOTER_TOOLTIPS_TOGGLE = "xGenToolsFooterTooltipsToggle"
 FOOTER_AUTHOR = "xGenToolsFooterAuthor"
@@ -69,6 +85,20 @@ FIELD_COLOR = (0.16, 0.16, 0.16)
 GENERATION_GROUP_NAME = "GENERATION_BASES"
 GUIDE_GROUP_NAME = "GUIDE_CURVES"
 GEO_GROUP_NAME = "BAKE_NM_HIGH"
+NORMAL_BAKE_TARGET_GROUP_NAME = "BAKE_NM_LOW"
+NORMAL_BAKE_TARGET_NAMES = ("BAKE_NM_UV_PLANE", "BAKE_NM_UV_PLANES")
+NORMAL_BAKE_UV_SET = "map1"
+NORMAL_BAKE_OUTPUT_FILENAME = "SF6_NRRC_NormalDX.tif"
+NORMAL_BAKE_SEARCH_OFFSET_PERCENT = 34.6
+NORMAL_BAKE_RESOLUTION_OPTIONS = ("256", "512", "1024", "2048", "4096")
+NORMAL_BAKE_SAMPLING_OPTIONS = (
+    ("Preview (1x1)", 0),
+    ("Low (2x2)", 1),
+    ("Medium (4x4)", 2),
+    ("High (8x8)", 3),
+)
+NORMAL_BAKE_DEFAULT_RESOLUTION = "512"
+NORMAL_BAKE_DEFAULT_SAMPLING = "Preview (1x1)"
 
 # Templates and scene naming
 TEMPLATE_SUBDIR = os.path.join("xgen", "templates")
@@ -85,6 +115,8 @@ OPTION_VAR_TO_PREFIX = "xGenTools_ToPrefix"
 OPTION_VAR_MATERIAL = "xGenTools_Material"
 OPTION_VAR_GEO_GROUP = "xGenTools_GeoGroup"
 OPTION_VAR_RENDER_FOLDER = "xGenTools_RenderFolder"
+OPTION_VAR_RENDER_SIZE = "xGenTools_RenderSize"
+OPTION_VAR_SAMPLING_QUALITY = "xGenTools_SamplingQuality"
 OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
 
 # Dropdown labels

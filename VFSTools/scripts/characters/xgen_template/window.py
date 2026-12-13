@@ -1,5 +1,6 @@
 """The dockable X-Gen Template Tool panel: building it and the callbacks behind its buttons."""
 
+import json
 import os
 
 import maya.cmds as cmds
@@ -8,10 +9,10 @@ from characters.xgen_template.apply import apply_template, clean_start
 from characters.xgen_template.constants import (
     APPLY_ROW_COLOR,
     BUTTON_CLEAN_START,
-    BUTTON_CONVERT_TO_GEO,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
     BUTTON_RENDER_LOCATION,
+    BUTTON_RENDER_TEXTURES,
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     CLEAN_START_BODY_BACKGROUND,
@@ -26,14 +27,24 @@ from characters.xgen_template.constants import (
     FOOTER_TEXT_HEIGHT,
     FOOTER_TOOLTIPS_TOGGLE,
     FOOTER_VERSION,
+    GEO_GROUP_NAME,
     LEGACY_WINDOW_NAME,
     MENU_FROM_PREFIX,
     MENU_GENERATION_GROUP,
     MENU_GEO_GROUP,
     MENU_GUIDE_GROUP,
     MENU_MATERIAL,
+    MENU_RENDER_SIZE,
+    MENU_SAMPLING_QUALITY,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
+    NORMAL_BAKE_OUTPUT_FILENAME,
+    NORMAL_BAKE_RESOLUTION_OPTIONS,
+    NORMAL_BAKE_SAMPLING_OPTIONS,
+    NORMAL_BAKE_SEARCH_OFFSET_PERCENT,
+    NORMAL_BAKE_TARGET_GROUP_NAME,
+    NORMAL_BAKE_TARGET_NAMES,
+    NORMAL_BAKE_UV_SET,
     OPTION_VAR_RENDER_FOLDER,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
@@ -51,6 +62,8 @@ from characters.xgen_template.constants import (
     STEP_5,
     STEP_6,
     STEP_7,
+    STEP_8,
+    STEP_9,
     STEP_NUMBER_COLOR,
     WINDOW_CONTENT_WIDTH,
     WINDOW_HEIGHT,
@@ -59,6 +72,7 @@ from characters.xgen_template.constants import (
     WORKSPACE_CONTROL_NAME,
 )
 from characters.xgen_template.dialogs import (
+    confirm_render_textures_run,
     confirm_save_all_overwrites,
     confirm_save_new_templates,
     show_completion_message,
@@ -71,6 +85,8 @@ from characters.xgen_template.menus import (
     persist_geo_group_selection,
     persist_guide_group_selection,
     persist_material_selection,
+    persist_render_size_selection,
+    persist_sampling_quality_selection,
     persist_save_template_selection,
     persist_to_prefix_selection,
     refresh_from_prefix_menu,
@@ -79,6 +95,8 @@ from characters.xgen_template.menus import (
     refresh_guide_group_menu,
     refresh_material_menu,
     refresh_prefix_menus,
+    refresh_render_size_menu,
+    refresh_sampling_quality_menu,
     refresh_save_template_menu,
     refresh_scene_dropdowns,
     refresh_to_prefix_menu,
@@ -272,55 +290,311 @@ def _clean_start_from_window(*_):
         show_message("Clean Start Error", str(error), icon="critical")
 
 
-def _convert_to_geo_from_window(*_):
-    try:
-        import maya.mel as mel
-        import xgenm as xg
-        from .template_io import current_palette
+def _node_leaf_name(path):
+    return path.rsplit("|", 1)[-1].split(":")[-1]
 
-        target_group = cmds.optionMenu(MENU_GEO_GROUP, query=True, value=True)
-        if not target_group or target_group == SELECT_GROUP_LABEL:
-            raise RuntimeError("Please select a destination group for the converted geo.")
-        if not cmds.objExists(target_group):
-            raise RuntimeError(
-                "Destination group '{}' does not exist in the scene.".format(target_group)
+
+def _scene_transform_named(name):
+    matches = cmds.ls(name, type="transform", long=True) or []
+    matches = [path for path in matches if _node_leaf_name(path) == name]
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one scene group named '{}'; found {}.".format(
+                name, len(matches)
             )
-
-        palette = current_palette()
-        descriptions = sorted(xg.descriptions(palette) or [])
-        if not descriptions:
-            raise RuntimeError(
-                "No XGen descriptions found in collection '{}'.".format(palette)
-            )
-
-        before = set(cmds.ls(assemblies=True, long=True) or [])
-        cmd = (
-            "xgmGeoRender -pb "
-            "-convertSelected 0 "
-            "-combineMesh 0 "
-            "-useWidthRamp 0 "
-            "-insertWidthSpan 1 "
-            "-widthSpanNum 10 "
-            "-curvature 1.0 "
-            "-uvInTiles 1 "
-            "-uvLayoutType 0 "
-            "-uvTileSeparation 0.0 "
-            "-createStripJoints 0 "
-            "-createGuideJoints 0 "
-            + " ".join('"{}"'.format(desc) for desc in descriptions)
         )
-        mel.eval(cmd)
-        after = set(cmds.ls(assemblies=True, long=True) or [])
-        created_groups = sorted(after - before)
-        if created_groups:
-            cmds.parent(created_groups, target_group)
+    return matches[0]
+
+
+def _mesh_shapes_under_group(group_path):
+    shapes = cmds.listRelatives(
+        group_path,
+        allDescendents=True,
+        type="mesh",
+        fullPath=True,
+        noIntermediate=True,
+    ) or []
+    return [
+        shape
+        for shape in shapes
+        if not cmds.attributeQuery(
+            "surfaceSamplingEnvelope", node=shape, exists=True
+        )
+    ]
+
+
+def _resolve_normal_map_target():
+    low_group = _scene_transform_named(NORMAL_BAKE_TARGET_GROUP_NAME)
+    target_shapes = []
+    target_transforms = set()
+    for shape in _mesh_shapes_under_group(low_group):
+        parents = cmds.listRelatives(shape, parent=True, fullPath=True) or []
+        if not parents:
+            continue
+        leaf_name = _node_leaf_name(parents[0])
+        if leaf_name in NORMAL_BAKE_TARGET_NAMES:
+            target_shapes.append(shape)
+            target_transforms.add(parents[0])
+
+    if len(target_transforms) != 1 or len(target_shapes) != 1:
+        raise RuntimeError(
+            "Expected one target mesh named '{}' or '{}' under '{}'; found {}.".format(
+                NORMAL_BAKE_TARGET_NAMES[0],
+                NORMAL_BAKE_TARGET_NAMES[1],
+                NORMAL_BAKE_TARGET_GROUP_NAME,
+                len(target_shapes),
+            )
+        )
+
+    target_shape = target_shapes[0]
+    uv_sets = cmds.polyUVSet(
+        target_shape, query=True, allUVSets=True
+    ) or []
+    if NORMAL_BAKE_UV_SET not in uv_sets:
+        raise RuntimeError(
+            "Target mesh '{}' must have the '{}' UV set.".format(
+                NORMAL_BAKE_TARGET_NAMES[0], NORMAL_BAKE_UV_SET
+            )
+        )
+    return next(iter(target_transforms)), target_shape
+
+
+def _normal_map_search_cage(target_shape):
+    connections = cmds.listConnections(
+        target_shape + ".message",
+        source=False,
+        destination=True,
+        plugs=True,
+    ) or []
+    cages = sorted(
+        {
+            connection.rsplit(".", 1)[0]
+            for connection in connections
+            if connection.endswith(".surfaceSamplingEnvelope")
+        }
+    )
+    if len(cages) > 1:
+        raise RuntimeError(
+            "Target mesh '{}' has multiple Transfer Maps search envelopes.".format(
+                target_shape
+            )
+        )
+    return cages[0] if cages else ""
+
+
+def _normal_map_output_path():
+    folder_path = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
+    if not folder_path or not os.path.isdir(folder_path):
+        raise RuntimeError(
+            "Select an existing render location before baking the normal map."
+        )
+
+    output_path = os.path.normpath(
+        os.path.join(folder_path, NORMAL_BAKE_OUTPUT_FILENAME)
+    )
+    if os.path.exists(output_path) and not os.path.isfile(output_path):
+        raise RuntimeError(
+            "The normal map output path is not a file: {}".format(output_path)
+        )
+    return output_path
+
+
+def _convert_to_geo():
+    import maya.mel as mel
+    import xgenm as xg
+    from .template_io import current_palette
+
+    target_group = cmds.optionMenu(MENU_GEO_GROUP, query=True, value=True)
+    if not target_group or target_group == SELECT_GROUP_LABEL:
+        raise RuntimeError("Please select a destination group for the converted geo.")
+    if not cmds.objExists(target_group):
+        raise RuntimeError(
+            "Destination group '{}' does not exist in the scene.".format(target_group)
+        )
+
+    palette = current_palette()
+    descriptions = sorted(xg.descriptions(palette) or [])
+    if not descriptions:
+        raise RuntimeError(
+            "No XGen descriptions found in collection '{}'.".format(palette)
+        )
+
+    before = set(cmds.ls(assemblies=True, long=True) or [])
+    cmd = (
+        "xgmGeoRender -pb "
+        "-convertSelected 0 "
+        "-combineMesh 0 "
+        "-useWidthRamp 0 "
+        "-insertWidthSpan 1 "
+        "-widthSpanNum 10 "
+        "-curvature 1.0 "
+        "-uvInTiles 1 "
+        "-uvLayoutType 0 "
+        "-uvTileSeparation 0.0 "
+        "-createStripJoints 0 "
+        "-createGuideJoints 0 "
+        + " ".join('"{}"'.format(desc) for desc in descriptions)
+    )
+    mel.eval(cmd)
+    after = set(cmds.ls(assemblies=True, long=True) or [])
+    created_groups = sorted(after - before)
+    if created_groups:
+        cmds.parent(created_groups, target_group)
+
+
+def _mesh_transforms_under_group(group_path):
+    transforms = set()
+    for shape in _mesh_shapes_under_group(group_path):
+        parents = cmds.listRelatives(shape, parent=True, fullPath=True) or []
+        if parents:
+            transforms.add(parents[0])
+    return sorted(transforms)
+
+
+def _normal_map_search_offset(target_shape):
+    import maya.mel as mel
+
+    mel.eval('source "performSurfaceSampling.mel"')
+    radius = float(
+        mel.eval(
+            "surfaceSamplingBoundingRadius({})".format(json.dumps(target_shape))
+        )
+    )
+    if radius <= 0:
+        raise RuntimeError(
+            "Could not determine a valid search envelope for '{}'.".format(
+                target_shape
+            )
+        )
+    return radius * NORMAL_BAKE_SEARCH_OFFSET_PERCENT / 100.0
+
+
+def _selected_normal_map_settings():
+    resolution_option = cmds.optionMenu(
+        MENU_RENDER_SIZE, query=True, value=True
+    )
+    if resolution_option not in NORMAL_BAKE_RESOLUTION_OPTIONS:
+        raise RuntimeError("Select a valid normal-map render size.")
+
+    sampling_option = cmds.optionMenu(
+        MENU_SAMPLING_QUALITY, query=True, value=True
+    )
+    sampling_levels = dict(NORMAL_BAKE_SAMPLING_OPTIONS)
+    if sampling_option not in sampling_levels:
+        raise RuntimeError("Select a valid normal-map sampling quality.")
+
+    return int(resolution_option), sampling_levels[sampling_option], sampling_option
+
+
+def _render_textures_from_window(*_):
+    geometry_created = False
+    try:
+        resolution, supersampling, sampling_quality = (
+            _selected_normal_map_settings()
+        )
+        output_path = _normal_map_output_path()
+        source_group = _scene_transform_named(GEO_GROUP_NAME)
+        target_transform, target_shape = _resolve_normal_map_target()
+        destination_group = cmds.optionMenu(
+            MENU_GEO_GROUP, query=True, value=True
+        )
+        if (
+            not destination_group
+            or _node_leaf_name(destination_group) != GEO_GROUP_NAME
+        ):
+            raise RuntimeError(
+                "Set Step 1's destination group to '{}' so converted geometry "
+                "is included in the bake sources.".format(GEO_GROUP_NAME)
+            )
+        existing_source_meshes = _mesh_transforms_under_group(source_group)
+        output_exists = os.path.isfile(output_path)
+        if existing_source_meshes or output_exists:
+            if not confirm_render_textures_run(
+                output_path,
+                output_exists,
+                len(existing_source_meshes),
+            ):
+                return
+
+        _convert_to_geo()
+        geometry_created = True
+        source_meshes = _mesh_transforms_under_group(source_group)
+        if not source_meshes:
+            raise RuntimeError(
+                "No non-intermediate source meshes were found under '{}'.".format(
+                    GEO_GROUP_NAME
+                )
+            )
+
+        search_offset = _normal_map_search_offset(target_shape)
+        search_cage = _normal_map_search_cage(target_shape)
+        output_before = (
+            os.stat(output_path)
+            if os.path.isfile(output_path)
+            else None
+        )
+        cmds.waitCursor(state=True)
+        try:
+            cmds.surfaceSampler(
+                target=target_transform,
+                source=source_meshes,
+                uvSet=NORMAL_BAKE_UV_SET,
+                searchOffset=search_offset,
+                maxSearchDistance=0.0,
+                searchCage=search_cage,
+                mapOutput="normal",
+                mapWidth=resolution,
+                mapHeight=resolution,
+                max=1.0,
+                mapSpace="tangent",
+                mapMaterials=True,
+                shadows=False,
+                filename=os.path.splitext(output_path)[0],
+                fileFormat="tif",
+                ignoreTransforms=False,
+                superSampling=supersampling,
+                filterType=2,
+                filterSize=1.0,
+                overscan=2,
+                searchMethod=0,
+                useGeometryNormals=False,
+                ignoreMirroredFaces=False,
+                flipU=False,
+                flipV=False,
+            )
+        finally:
+            cmds.waitCursor(state=False)
+
+        if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+            raise RuntimeError(
+                "Maya did not create the normal map at '{}'.".format(output_path)
+            )
+        if output_before:
+            output_after = os.stat(output_path)
+            if (
+                output_after.st_size == output_before.st_size
+                and output_after.st_mtime_ns == output_before.st_mtime_ns
+            ):
+                raise RuntimeError(
+                    "Maya did not update the existing normal map at '{}'.".format(
+                        output_path
+                    )
+                )
 
         show_completion_message(
-            "Converted {} Description(s) into {}.".format(len(descriptions), target_group)
+            "Rendered {}x{} {} 8-bit normal map: {}.".format(
+                resolution,
+                resolution,
+                sampling_quality,
+                os.path.basename(output_path)
+            )
         )
     except Exception as error:
-        cmds.warning("[X-Gen Template Tool] Convert to Geo failed: {}".format(error))
-        show_message("Convert to Geo Error", str(error), icon="critical")
+        message = str(error)
+        if geometry_created:
+            message += "\n\nStep 1 completed; the converted geometry remains in the scene."
+        cmds.warning("[X-Gen Template Tool] Render Textures failed: {}".format(error))
+        show_message("Render Textures Error", message, icon="critical")
 
 
 def _refresh_render_folder_display(*_):
@@ -358,7 +632,7 @@ def _choose_render_folder(*_):
         selected = cmds.fileDialog2(
             fileMode=3,
             dialogStyle=2,
-            caption="Select Arnold Render Folder",
+            caption="Select Texture Output Folder",
             okCaption="Select",
             startingDirectory=starting_directory,
         )
@@ -734,7 +1008,7 @@ def build_ui():
         hover_color=(214, 183, 57),
     )
 
-    # Karoly-style divider + Geo Destination Group (#1) & Convert to Geo
+    # Render-texture workflow: destination group and output folder.
     cmds.separator(height=4, style="none")
     cmds.separator(style="single", height=5)
     _begin_step_row(
@@ -749,13 +1023,13 @@ def build_ui():
         refresh_geo_group_menu,
         _tooltip(
             235,
-            "<b><i>Select</i></b> the Outliner <b><i>Group</i></b> where<br>"
-            "converted <b><i>Description Geometry</i></b> will be placed.",
+            "<b><i>Select BAKE_NM_HIGH</i></b> so converted<br>"
+            "<b><i>Description Geometry</i></b> is included<br>"
+            "with the normal-map bake sources.",
         ),
     )
     cmds.setParent("..")
     refresh_geo_group_menu()
-    install_dropdown_hover_effects()
 
     cmds.separator(height=3, style="none")
     cmds.rowLayout(
@@ -777,8 +1051,8 @@ def build_ui():
     )
     render_location_help = _tooltip(
         250,
-        "<b><i>Select</i></b> the folder where future "
-        "<b><i>Arnold Renders</i></b> will be saved.",
+        "<b><i>Select</i></b> the folder where baked "
+        "<b><i>Texture Maps</i></b> will be saved.",
     )
     cmds.text(STEP_7, edit=True, annotation=render_location_help)
     cmds.iconTextButton(
@@ -804,20 +1078,64 @@ def build_ui():
     )
     cmds.setParent("..")
     _refresh_render_folder_display()
+
+    _begin_step_row(
+        STEP_8,
+        3,
+        row_color=(0.31, 0.19, 0.40),
+        number_color=(0.69, 0.42, 0.88),
+    )
+    _dropdown(
+        MENU_RENDER_SIZE,
+        persist_render_size_selection,
+        refresh_render_size_menu,
+        _tooltip(
+            235,
+            "<b><i>Choose</i></b> the square normal-map<br>"
+            "<b><i>Render Size</i></b> from 256 to 4096.",
+        ),
+    )
+    cmds.setParent("..")
+    refresh_render_size_menu()
+
+    _begin_step_row(
+        STEP_9,
+        4,
+        row_color=(0.31, 0.19, 0.40),
+        number_color=(0.69, 0.42, 0.88),
+    )
+    _dropdown(
+        MENU_SAMPLING_QUALITY,
+        persist_sampling_quality_selection,
+        refresh_sampling_quality_menu,
+        _tooltip(
+            235,
+            "<b><i>Choose</i></b> the Transfer Maps<br>"
+            "<b><i>Sampling Quality</i></b> from Preview to High.",
+        ),
+    )
+    cmds.setParent("..")
+    refresh_sampling_quality_menu()
+
+    install_dropdown_hover_effects()
     install_step_hover_effects()
 
     cmds.separator(height=3, style="none")
     _action_button(
-        BUTTON_CONVERT_TO_GEO,
-        "CONVERT TO GEO",
+        BUTTON_RENDER_TEXTURES,
+        "RENDER TEXTURES",
         (0.69, 0.42, 0.88),
         _tooltip(
-            245,
-            "<b><i>Converts All Descriptions</i></b> in the current<br>"
-            "<b><i>Collection</i></b> to <b><i>Polygons</i></b> and places them<br>"
-            "inside the selected <b><i>Destination Group</i></b>.",
+            270,
+            "<b><i>Step 1:</i></b> Convert the current XGen<br>"
+            "<b><i>Descriptions</i></b> to polygon geometry.<br>"
+            "<b><i>Step 2:</i></b> Bake from<br>"
+            "<b><i>BAKE_NM_HIGH</i></b> onto <b><i>BAKE_NM_LOW</i></b><br>"
+            "using the resolution and quality in Steps 3/4.<br>"
+            "Maya writes this TIFF<br>"
+            "at 8 bits per channel.",
         ),
-        _convert_to_geo_from_window,
+        _render_textures_from_window,
         pressed_color=(76, 42, 104),
         hover_color=(158, 86, 224),
     )

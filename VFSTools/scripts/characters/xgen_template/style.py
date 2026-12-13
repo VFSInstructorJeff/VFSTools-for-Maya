@@ -4,10 +4,10 @@ import maya.cmds as cmds
 
 from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
-    BUTTON_CONVERT_TO_GEO,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
     BUTTON_RENDER_LOCATION,
+    BUTTON_RENDER_TEXTURES,
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     DROPDOWN_MENUS,
@@ -20,6 +20,8 @@ from characters.xgen_template.constants import (
     MENU_GEO_GROUP,
     MENU_GUIDE_GROUP,
     MENU_MATERIAL,
+    MENU_RENDER_SIZE,
+    MENU_SAMPLING_QUALITY,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
     OPTION_VAR_TOOLTIPS_ENABLED,
@@ -30,6 +32,8 @@ from characters.xgen_template.constants import (
     STEP_5,
     STEP_6,
     STEP_7,
+    STEP_8,
+    STEP_9,
     STEP_LABELS,
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
@@ -290,7 +294,7 @@ def install_step_hover_effects():
         widget = find_widget(control_name, QtWidgets.QLabel)
         if widget is None:
             continue
-        if control_name in (STEP_6, STEP_7):
+        if control_name in (STEP_6, STEP_7, STEP_8, STEP_9):
             hover_filter = StepHoverFilter(
                 widget,
                 str(number),
@@ -404,6 +408,8 @@ def install_fast_tooltips():
         (STEP_4, MENU_FROM_PREFIX),
         (STEP_5, MENU_MATERIAL),
         (STEP_6, MENU_GEO_GROUP),
+        (STEP_8, MENU_RENDER_SIZE),
+        (STEP_9, MENU_SAMPLING_QUALITY),
     )
     control_help = [
         (
@@ -417,7 +423,7 @@ def install_fast_tooltips():
         BUTTON_SAVE_ALL_TEMPLATES,
         BUTTON_LOAD_TEMPLATE,
         BUTTON_CLEAN_START,
-        BUTTON_CONVERT_TO_GEO,
+        BUTTON_RENDER_TEXTURES,
     ):
         control_help.append(
             (

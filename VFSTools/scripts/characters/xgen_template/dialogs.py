@@ -131,6 +131,37 @@ def confirm_save_all_overwrites(template_filenames, new_count=0):
     )
 
 
+def confirm_render_textures_run(output_path, overwrite, existing_source_count):
+    notices = []
+    if existing_source_count:
+        noun = "mesh transform" if existing_source_count == 1 else "mesh transforms"
+        notices.append(
+            "<b>Step 1 will add converted geometry to BAKE_NM_HIGH.</b><br>"
+            "{} existing {} will remain and be included as bake sources.".format(
+                existing_source_count, noun
+            )
+        )
+
+    if overwrite:
+        notices.append(
+            "The normal map already exists at:<br><b><i>{}</i></b><br>"
+            "It will be overwritten.".format(html.escape(output_path, quote=True))
+        )
+    else:
+        notices.append(
+            "A new normal map will be created at:<br><b><i>{}</i></b>.".format(
+                html.escape(output_path, quote=True)
+            )
+        )
+
+    return _ask(
+        "Render Textures?",
+        "{}<br><br><b>Continue?</b>".format("<br><br>".join(notices)),
+        "Continue",
+        "Cancel",
+    )
+
+
 def _open_template_folder(folder_path):
     try:
         if not os.path.isdir(folder_path):
