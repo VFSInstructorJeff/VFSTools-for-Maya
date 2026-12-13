@@ -23,7 +23,9 @@ target mesh. Square resolution options are 256, 512, 1024, 2048, and 4096;
 sampling options are Preview (1x1), Low (2x2), Medium (4x4), and High (8x8).
 The defaults are 512 and Preview (1x1). Maya's native surfaceSampler writes an
 8-bit/channel TIFF to the saved render location; existing output files require
-confirmation.
+confirmation. A floating monitor shows the current workflow stage, elapsed time,
+and an approximate bake countdown. The initial estimate is low-confidence and
+improves from completed bakes; Maya does not expose measured bake progress.
 """
 
 from characters.xgen_template.apply import apply_template, clean_start

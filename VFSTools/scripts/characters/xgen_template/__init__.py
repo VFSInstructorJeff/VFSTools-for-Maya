@@ -5,6 +5,7 @@ The public entry point is characters.xgen_template_tool (show, save_template, ap
 constants    names, sizes, labels and option-variable keys
 qt           PySide6 / PySide2 compatibility helpers
 prefs        option-variable (saved preference) helpers
+render_monitor separate Qt monitor and approximate bake ETA
 paths        project root and template file locations
 dialogs      message boxes and confirmations
 scene        read-only questions about the Maya scene (groups, prefixes, apply targets)

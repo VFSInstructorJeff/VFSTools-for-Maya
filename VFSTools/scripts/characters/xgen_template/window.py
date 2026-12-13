@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 
 import maya.cmds as cmds
 
@@ -45,6 +46,7 @@ from characters.xgen_template.constants import (
     NORMAL_BAKE_TARGET_GROUP_NAME,
     NORMAL_BAKE_TARGET_NAMES,
     NORMAL_BAKE_UV_SET,
+    OPTION_VAR_RENDER_ESTIMATE_HISTORY,
     OPTION_VAR_RENDER_FOLDER,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
@@ -114,6 +116,12 @@ from characters.xgen_template.prefs import (
     read_option_var_string,
     write_option_var_bool,
     write_option_var_string,
+)
+from characters.xgen_template.render_monitor import (
+    RenderProgressMonitor,
+    append_estimate_sample,
+    estimate_duration_seconds,
+    normal_map_work_units,
 )
 from characters.xgen_template.style import (
     apply_tooltips_enabled,
@@ -486,8 +494,47 @@ def _selected_normal_map_settings():
     return int(resolution_option), sampling_levels[sampling_option], sampling_option
 
 
+def _read_render_estimate_history():
+    serialized = read_option_var_string(OPTION_VAR_RENDER_ESTIMATE_HISTORY)
+    if not serialized:
+        return []
+    try:
+        history = json.loads(serialized)
+    except ValueError as error:
+        cmds.warning(
+            (
+                "[X-Gen Template Tool] Ignoring invalid render estimate history: "
+                "{}"
+            ).format(error)
+        )
+        return []
+    if not isinstance(history, list):
+        cmds.warning(
+            "[X-Gen Template Tool] Render estimate history is not a list; "
+            "using the first-run estimate."
+        )
+        return []
+    return history
+
+
+def _record_render_estimate(work_units, bake_seconds, history):
+    updated_history = append_estimate_sample(history, work_units, bake_seconds)
+    try:
+        write_option_var_string(
+            OPTION_VAR_RENDER_ESTIMATE_HISTORY,
+            json.dumps(updated_history),
+        )
+    except RuntimeError as error:
+        cmds.warning(
+            "[X-Gen Template Tool] Could not save render estimate history: {}"
+            .format(error)
+        )
+
+
 def _render_textures_from_window(*_):
     geometry_created = False
+    monitor = None
+    bake_seconds = None
     try:
         resolution, supersampling, sampling_quality = (
             _selected_normal_map_settings()
@@ -516,8 +563,11 @@ def _render_textures_from_window(*_):
             ):
                 return
 
+        monitor = RenderProgressMonitor(resolution, sampling_quality)
+        monitor.start()
         _convert_to_geo()
         geometry_created = True
+        monitor.set_phase("prepare", "Step 2/2: Preparing normal-map bake")
         source_meshes = _mesh_transforms_under_group(source_group)
         if not source_meshes:
             raise RuntimeError(
@@ -528,11 +578,37 @@ def _render_textures_from_window(*_):
 
         search_offset = _normal_map_search_offset(target_shape)
         search_cage = _normal_map_search_cage(target_shape)
+        try:
+            source_face_count = sum(
+                int(cmds.polyEvaluate(mesh, face=True) or 0)
+                for mesh in source_meshes
+            )
+        except RuntimeError as estimate_error:
+            cmds.warning(
+                (
+                    "[X-Gen Template Tool] Could not inspect source geometry "
+                    "for the time estimate; using the low-confidence baseline: "
+                    "{}"
+                ).format(estimate_error)
+            )
+            source_face_count = 0
+        work_units = normal_map_work_units(
+            resolution,
+            supersampling,
+            source_face_count,
+        )
+        estimate_history = _read_render_estimate_history()
+        estimated_seconds, estimate_confidence = estimate_duration_seconds(
+            work_units,
+            estimate_history,
+        )
         output_before = (
             os.stat(output_path)
             if os.path.isfile(output_path)
             else None
         )
+        monitor.start_bake(estimated_seconds, estimate_confidence)
+        bake_started = time.perf_counter()
         cmds.waitCursor(state=True)
         try:
             cmds.surfaceSampler(
@@ -564,6 +640,7 @@ def _render_textures_from_window(*_):
             )
         finally:
             cmds.waitCursor(state=False)
+            bake_seconds = time.perf_counter() - bake_started
 
         if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
             raise RuntimeError(
@@ -581,6 +658,22 @@ def _render_textures_from_window(*_):
                     )
                 )
 
+        _record_render_estimate(work_units, bake_seconds, estimate_history)
+        try:
+            monitor.finish(
+                True,
+                "Render complete: {}x{} {}.".format(
+                    resolution,
+                    resolution,
+                    sampling_quality,
+                ),
+                bake_seconds,
+            )
+        except OSError as monitor_error:
+            cmds.warning(
+                "[X-Gen Template Tool] Could not update the render monitor: "
+                "{}".format(monitor_error)
+            )
         show_completion_message(
             "Rendered {}x{} {} 8-bit normal map: {}.".format(
                 resolution,
@@ -590,6 +683,18 @@ def _render_textures_from_window(*_):
             )
         )
     except Exception as error:
+        if monitor is not None:
+            try:
+                monitor.finish(
+                    False,
+                    "Render failed: {}".format(error),
+                    bake_seconds,
+                )
+            except OSError as monitor_error:
+                cmds.warning(
+                    "[X-Gen Template Tool] Could not update the render monitor: "
+                    "{}".format(monitor_error)
+                )
         message = str(error)
         if geometry_created:
             message += "\n\nStep 1 completed; the converted geometry remains in the scene."

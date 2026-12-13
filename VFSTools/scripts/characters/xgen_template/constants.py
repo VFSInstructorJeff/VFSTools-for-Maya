@@ -117,6 +117,7 @@ OPTION_VAR_GEO_GROUP = "xGenTools_GeoGroup"
 OPTION_VAR_RENDER_FOLDER = "xGenTools_RenderFolder"
 OPTION_VAR_RENDER_SIZE = "xGenTools_RenderSize"
 OPTION_VAR_SAMPLING_QUALITY = "xGenTools_SamplingQuality"
+OPTION_VAR_RENDER_ESTIMATE_HISTORY = "xGenTools_RenderEstimateHistory"
 OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
 
 # Dropdown labels
