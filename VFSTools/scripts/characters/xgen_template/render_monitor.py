@@ -99,7 +99,10 @@ def _format_duration(seconds):
 
 
 def _format_settings(resolution, quality, arnold_resolution, camera_aa):
-    settings = "{} x {} / {}".format(resolution, resolution, quality)
+    if resolution is not None:
+        settings = "{} x {} / {}".format(resolution, resolution, quality)
+    else:
+        settings = quality
     if arnold_resolution is not None and camera_aa is not None:
         settings += " | Arnold {} x {} / AA {}".format(
             arnold_resolution,
@@ -160,7 +163,7 @@ class RenderProgressMonitor(object):
         self.state = {
             "status": "running",
             "phase": "convert",
-            "phase_label": "Step 1/3: Converting XGen descriptions",
+            "phase_label": "Preparing converted render geometry",
             "started_at": now,
             "phase_started_at": now,
             "estimated_seconds": None,
@@ -244,7 +247,7 @@ class RenderProgressMonitor(object):
             {
                 "status": "running",
                 "phase": "bake",
-                "phase_label": "Step 2/3: Baking normal map",
+                "phase_label": "Baking normal map",
                 "phase_started_at": now,
                 "estimated_seconds": int(estimated_seconds),
                 "estimate_confidence": confidence,
@@ -258,7 +261,7 @@ class RenderProgressMonitor(object):
             {
                 "status": "running",
                 "phase": "arnold_render",
-                "phase_label": "Step 3/3: Rendering color variation with Arnold",
+                "phase_label": "Rendering color variation with Arnold",
                 "phase_started_at": now,
                 "estimated_seconds": int(estimated_seconds),
                 "estimate_confidence": confidence,

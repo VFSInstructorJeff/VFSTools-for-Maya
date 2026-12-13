@@ -138,51 +138,101 @@ def confirm_render_textures_run(
     color_overwrite,
     existing_source_count,
 ):
-    notices = []
+    dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
+        "Render Textures?"
+    )
+    dialog.setMinimumWidth(420)
+    rich_text = getattr(QtCore.Qt, "RichText", None)
+    if rich_text is None:
+        rich_text = QtCore.Qt.TextFormat.RichText
+
+    intro = QtWidgets.QLabel(
+        "Choose which textures to render. Both are enabled by default.",
+        dialog,
+    )
+    intro.setWordWrap(True)
+    content_layout.addWidget(intro)
+
+    geometry_notice = (
+        "XGen descriptions will be converted to geometry for the selected "
+        "render(s)."
+    )
     if existing_source_count:
         noun = "mesh transform" if existing_source_count == 1 else "mesh transforms"
-        notices.append(
-            "<b>Step 1 will add converted geometry to BAKE_NM_HIGH.</b><br>"
-            "{} existing {} will remain and be included as bake sources.".format(
-                existing_source_count, noun
+        geometry_notice += (
+            "<br>{} existing {} will remain and be included.".format(
+                existing_source_count,
+                noun,
             )
         )
+    geometry_label = QtWidgets.QLabel(geometry_notice, dialog)
+    geometry_label.setWordWrap(True)
+    content_layout.addWidget(geometry_label)
+    content_layout.addSpacing(6)
 
-    if normal_overwrite:
-        notices.append(
-            "The normal map already exists at:<br><b><i>{}</i></b><br>"
-            "It will be overwritten.".format(
-                html.escape(normal_output_path, quote=True)
-            )
-        )
-    else:
-        notices.append(
-            "A new normal map will be created at:<br><b><i>{}</i></b>.".format(
-                html.escape(normal_output_path, quote=True)
-            )
-        )
+    def add_render_option(label, output_path, overwrite):
+        checkbox = QtWidgets.QCheckBox(label, dialog)
+        checkbox.setChecked(True)
+        content_layout.addWidget(checkbox)
 
-    if color_overwrite:
-        notices.append(
-            "The Arnold color-variation EXR already exists at:<br>"
-            "<b><i>{}</i></b><br>It will be overwritten.".format(
-                html.escape(color_output_path, quote=True)
-            )
-        )
-    else:
-        notices.append(
-            "A new Arnold color-variation EXR will be created at:<br>"
-            "<b><i>{}</i></b>.".format(
-                html.escape(color_output_path, quote=True)
-            )
-        )
+        detail = QtWidgets.QLabel(dialog)
+        detail.setTextFormat(rich_text)
+        detail.setIndent(20)
+        detail.setWordWrap(True)
 
-    return _ask(
-        "Render Textures?",
-        "{}<br><br><b>Continue?</b>".format("<br><br>".join(notices)),
-        "Continue",
-        "Cancel",
+        def update_detail(enabled):
+            if not enabled:
+                status = "This texture will not be rendered."
+            elif overwrite:
+                status = "The existing file will be overwritten."
+            else:
+                status = "A new file will be created."
+            detail.setText(
+                "<b><i>../{}</i></b><br>{}".format(
+                    html.escape(os.path.basename(output_path), quote=True),
+                    status,
+                )
+            )
+
+        checkbox.toggled.connect(update_detail)
+        update_detail(True)
+        content_layout.addWidget(detail)
+        content_layout.addSpacing(5)
+        return checkbox
+
+    normal_checkbox = add_render_option(
+        "STEP 1: NORMAL MAP",
+        normal_output_path,
+        normal_overwrite,
     )
+    color_checkbox = add_render_option(
+        "STEP 2: COLOR VARIATION",
+        color_output_path,
+        color_overwrite,
+    )
+
+    button_row = QtWidgets.QHBoxLayout()
+    button_row.addStretch(1)
+    continue_button = QtWidgets.QPushButton("Continue", dialog)
+    cancel_button = QtWidgets.QPushButton("Cancel", dialog)
+    cancel_button.setDefault(True)
+    continue_button.clicked.connect(dialog.accept)
+    cancel_button.clicked.connect(dialog.reject)
+    button_row.addWidget(continue_button)
+    button_row.addWidget(cancel_button)
+    layout.addLayout(button_row, 1, 0, 1, 2)
+
+    execute = getattr(dialog, "exec", None)
+    if execute is None:
+        execute = dialog.exec_
+    execute()
+
+    accepted = getattr(QtWidgets.QDialog, "Accepted", None)
+    if accepted is None:
+        accepted = QtWidgets.QDialog.DialogCode.Accepted
+    if dialog.result() != accepted:
+        return None
+    return normal_checkbox.isChecked(), color_checkbox.isChecked()
 
 
 def _open_template_folder(folder_path):
