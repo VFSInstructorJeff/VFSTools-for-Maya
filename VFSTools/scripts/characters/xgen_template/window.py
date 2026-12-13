@@ -588,8 +588,8 @@ def _render_textures_from_window(*_):
         )
         if render_options is None:
             return
-        render_normal_map, render_color_variation = render_options
-        if not render_normal_map and not render_color_variation:
+        render_normal_map, render_color_variation_enabled = render_options
+        if not render_normal_map and not render_color_variation_enabled:
             show_completion_message("No textures selected; nothing was rendered.")
             return
 
@@ -611,7 +611,7 @@ def _render_textures_from_window(*_):
         if render_normal_map:
             target_transform, target_shape = _resolve_normal_map_target()
 
-        if render_color_variation:
+        if render_color_variation_enabled:
             arnold_resolution, camera_aa = arnold_settings_for_quality(
                 sampling_quality
             )
@@ -632,7 +632,7 @@ def _render_textures_from_window(*_):
                 "is available to the selected render(s).".format(GEO_GROUP_NAME)
             )
 
-        if render_color_variation:
+        if render_color_variation_enabled:
             arnold_resolution, camera_aa = apply_arnold_quality_settings(
                 sampling_quality
             )
@@ -746,7 +746,7 @@ def _render_textures_from_window(*_):
             _record_render_estimate(work_units, bake_seconds, estimate_history)
             normal_map_created = True
 
-        if render_color_variation:
+        if render_color_variation_enabled:
             monitor.set_phase(
                 "prepare_arnold",
                 "Preparing Arnold color-variation render",
@@ -806,7 +806,7 @@ def _render_textures_from_window(*_):
         completed_outputs = []
         if render_normal_map:
             completed_outputs.append("normal map")
-        if render_color_variation:
+        if render_color_variation_enabled:
             completed_outputs.append("color variation")
         try:
             monitor.finish(
