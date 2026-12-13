@@ -31,6 +31,17 @@ def choose_template_save_path():
     return resolve_template_path(selected[0])
 
 
+def description_template_path(description):
+    """Return the established template filename for an XGen description."""
+    suffix = "_Description"
+    template_name = (
+        description[:-len(suffix)]
+        if description.endswith(suffix)
+        else description
+    )
+    return resolve_template_path("{}.json".format(template_name))
+
+
 def current_description():
     editor = xgg.DescriptionEditor
     if editor:

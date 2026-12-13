@@ -54,7 +54,8 @@ from characters.xgen_template.constants import (
     WORKSPACE_CONTROL_NAME,
 )
 from characters.xgen_template.dialogs import (
-    confirm_save_all_templates,
+    confirm_save_all_overwrites,
+    confirm_save_new_templates,
     show_completion_message,
     show_message,
 )
@@ -95,6 +96,7 @@ from characters.xgen_template.style import (
 )
 from characters.xgen_template.template_io import (
     choose_template_save_path,
+    description_template_path,
     save_template,
 )
 
@@ -135,24 +137,53 @@ def _save_all_templates_from_window(*_):
                 "No XGen descriptions found in collection '{}'.".format(palette)
             )
 
-        if not confirm_save_all_templates(descriptions):
+        output_paths = [
+            description_template_path(description) for description in descriptions
+        ]
+        normalized_paths = [os.path.normcase(path) for path in output_paths]
+        if len(normalized_paths) != len(set(normalized_paths)):
+            raise RuntimeError(
+                "Multiple XGen descriptions resolve to the same template filename."
+            )
+
+        directory_paths = [path for path in output_paths if os.path.isdir(path)]
+        if directory_paths:
+            raise ValueError(
+                "A template output path is a folder: {}".format(
+                    os.path.basename(directory_paths[0])
+                )
+            )
+
+        existing_paths = [path for path in output_paths if os.path.isfile(path)]
+        new_count = len(output_paths) - len(existing_paths)
+        if existing_paths:
+            if not confirm_save_all_overwrites(
+                [os.path.basename(path) for path in existing_paths],
+                new_count=new_count,
+            ):
+                return
+        elif not confirm_save_new_templates(
+            os.path.dirname(output_paths[0]), descriptions
+        ):
             return
 
         editor = xgg.DescriptionEditor
-        saved_count = 0
-        for description in descriptions:
+        saved_paths = []
+        for description, output_path in zip(descriptions, output_paths):
             editor.setCurrentDescription(description)
-            output_path = save_template(
-                "{}.json".format(description),
+            saved_path = save_template(
+                output_path,
                 allow_overwrite=True,
                 confirm_overwrite=False,
             )
-            if output_path:
-                saved_count += 1
+            if saved_path:
+                saved_paths.append(saved_path)
 
         refresh_save_template_menu()
+        saved_count = len(saved_paths)
+        noun = "Template" if saved_count == 1 else "Templates"
         show_completion_message(
-            "Saved {} Template(s) from {}.".format(saved_count, palette)
+            "Saved {} {} from {}.".format(saved_count, noun, palette)
         )
     except Exception as error:
         cmds.warning("[X-Gen Template Tool] Save All Templates failed: {}".format(error))

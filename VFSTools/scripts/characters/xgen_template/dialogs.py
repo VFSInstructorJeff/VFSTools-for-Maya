@@ -35,7 +35,7 @@ def show_completion_message(message):
 
 
 def _ask(title, text, accept_label, reject_label):
-    """Warning box with two buttons (the reject button is the default). True if the accept button was clicked."""
+    """Show a warning confirmation and return whether accept was clicked."""
     qt = load_qt()
     QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
 
@@ -107,20 +107,148 @@ def confirm_description_replacement(descriptions):
     )
 
 
-def confirm_save_all_templates(descriptions):
-    escaped_descriptions = "<br>".join(
-        html.escape(description, quote=False) for description in descriptions
+def confirm_save_all_overwrites(template_filenames, new_count=0):
+    escaped_filenames = "<br>".join(
+        html.escape(filename, quote=False) for filename in template_filenames
+    )
+    count = len(template_filenames)
+    noun = "Template" if count == 1 else "Templates"
+    additional_files = (
+        "<br><br>This will also save {} new {}.".format(
+            new_count, "Template" if new_count == 1 else "Templates"
+        )
+        if new_count
+        else ""
     )
     return _ask(
-        "Save All XGen Templates?",
-        "This will <b><i>Save/Overwrite {} Template(s)</i>"
-        "</b>,<br>for the following <b><i>Descriptions</i></b>:<br><br>"
-        "{}<br><br><b><i>Continue?</i></b>".format(
-            len(descriptions), escaped_descriptions
+        "Overwrite XGen Templates?",
+        "<b><i>Overwrite {} {}?</i></b><br><br>{}{}"
+        "<br><br><b><i>Continue?</i></b>".format(
+            count, noun, escaped_filenames, additional_files
         ),
-        "Save",
-        "Cancel",
+        "Yes",
+        "No",
     )
+
+
+def _short_folder_path(folder_path):
+    scene_path = cmds.file(query=True, sceneName=True)
+    base_path = os.path.dirname(scene_path) if scene_path else project_root()
+    try:
+        relative_path = os.path.relpath(folder_path, base_path)
+    except ValueError:
+        relative_path = folder_path
+    return relative_path.replace("\\", "/")
+
+
+def _open_template_folder(folder_path):
+    try:
+        if not os.path.isdir(folder_path):
+            os.makedirs(folder_path)
+
+        qt = load_qt()
+        opened = qt.QtGui.QDesktopServices.openUrl(
+            qt.QtCore.QUrl.fromLocalFile(folder_path)
+        )
+        if not opened:
+            raise OSError("Could not open the template folder.")
+    except OSError as error:
+        cmds.warning(
+            "[X-Gen Template Tool] Open template folder failed: {}".format(error)
+        )
+        show_message("Open Folder Error", str(error), icon="critical")
+
+
+def confirm_save_new_templates(template_directory, descriptions):
+    display_descriptions = [
+        description[:-len("_Description")]
+        if description.endswith("_Description")
+        else description
+        for description in descriptions
+    ]
+    escaped_descriptions = "<br>".join(
+        html.escape(description, quote=False) for description in display_descriptions
+    )
+    count = len(display_descriptions)
+    noun = "Description" if count == 1 else "Descriptions"
+    qt = load_qt()
+    QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
+    dialog = QtWidgets.QDialog(main_window())
+    dialog.setWindowTitle("Save New XGen Templates?")
+    rich_text = getattr(QtCore.Qt, "RichText", None)
+    if rich_text is None:
+        rich_text = QtCore.Qt.TextFormat.RichText
+
+    layout = QtWidgets.QGridLayout(dialog)
+    layout.setColumnStretch(1, 1)
+
+    warning_pixmap = getattr(QtWidgets.QStyle, "SP_MessageBoxWarning", None)
+    if warning_pixmap is None:
+        warning_pixmap = QtWidgets.QStyle.StandardPixmap.SP_MessageBoxWarning
+    warning_icon = QtWidgets.QLabel(dialog)
+    warning_icon.setPixmap(
+        dialog.style().standardIcon(warning_pixmap).pixmap(32, 32)
+    )
+    align_top = getattr(QtCore.Qt, "AlignTop", None)
+    if align_top is None:
+        align_top = QtCore.Qt.AlignmentFlag.AlignTop
+    warning_icon.setAlignment(align_top)
+    layout.addWidget(warning_icon, 0, 0)
+
+    content_layout = QtWidgets.QVBoxLayout()
+    location_label = QtWidgets.QLabel(dialog)
+    location_label.setTextFormat(rich_text)
+    location_label.setText(
+        "New templates will be saved to:<br><b><i>{}</i></b>".format(
+            html.escape(_short_folder_path(template_directory), quote=True)
+        )
+    )
+    location_label.setWordWrap(True)
+    content_layout.addWidget(location_label)
+
+    open_button = QtWidgets.QPushButton("Open", dialog)
+    open_button.clicked.connect(
+        lambda *_: _open_template_folder(template_directory)
+    )
+    open_row = QtWidgets.QHBoxLayout()
+    open_row.addWidget(open_button)
+    open_row.addStretch(1)
+    content_layout.addLayout(open_row)
+    content_layout.addSpacing(8)
+
+    descriptions_label = QtWidgets.QLabel(dialog)
+    descriptions_label.setTextFormat(rich_text)
+    descriptions_label.setText(
+        "<b><i>Saving {} {}...</i></b><br><br>{}<br><br>"
+        "<b><i>Continue?</i></b>".format(
+            count,
+            noun,
+            escaped_descriptions,
+        )
+    )
+    descriptions_label.setWordWrap(True)
+    content_layout.addWidget(descriptions_label)
+    layout.addLayout(content_layout, 0, 1)
+
+    button_row = QtWidgets.QHBoxLayout()
+    button_row.addStretch(1)
+    yes_button = QtWidgets.QPushButton("Yes", dialog)
+    no_button = QtWidgets.QPushButton("No", dialog)
+    no_button.setDefault(True)
+    yes_button.clicked.connect(dialog.accept)
+    no_button.clicked.connect(dialog.reject)
+    button_row.addWidget(yes_button)
+    button_row.addWidget(no_button)
+    layout.addLayout(button_row, 1, 0, 1, 2)
+
+    execute = getattr(dialog, "exec", None)
+    if execute is None:
+        execute = dialog.exec_
+    execute()
+    accepted = getattr(QtWidgets.QDialog, "Accepted", None)
+    if accepted is None:
+        accepted = QtWidgets.QDialog.DialogCode.Accepted
+    return dialog.result() == accepted
 
 
 def confirm_template_overwrite(output_path):

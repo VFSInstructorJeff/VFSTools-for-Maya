@@ -12,6 +12,10 @@ leaving unused hair-physical shader nodes behind.
 The implementation lives in the ``characters.xgen_template`` package (see its
 docstring for the module layout); this module is the stable entry point used by the
 VFS_Characters shelf button and by Maya when it restores the docked panel.
+Save All uses each description's established template filename (without a
+trailing ``_Description``). For new files, it confirms the destination and
+description list and offers to open the folder; existing files require overwrite
+confirmation.
 """
 
 from characters.xgen_template.apply import apply_template, clean_start
