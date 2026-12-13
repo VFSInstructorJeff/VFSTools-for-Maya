@@ -200,7 +200,6 @@ def _extract_color_variation_aov(source_path, output_path):
 
     source_channels = _read_exr_channels(oiiotool, source_path)
     required_channels = {
-        "A",
         "{}.R".format(COLOR_VARIATION_AOV),
         "{}.G".format(COLOR_VARIATION_AOV),
         "{}.B".format(COLOR_VARIATION_AOV),
@@ -223,7 +222,13 @@ def _extract_color_variation_aov(source_path, output_path):
         oiiotool,
         source_path,
         "--ch",
-        aov_channels + ",A",
+        aov_channels,
+        "--create",
+        "{TOP.width}x{TOP.height}",
+        "1",
+        "--addc",
+        "1",
+        "--chappend",
         "--chnames",
         "R,G,B,A",
         "-o",

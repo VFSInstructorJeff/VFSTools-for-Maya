@@ -24,9 +24,10 @@ BAKE_NM_HIGH_GROUP_LYR display layer visible, assigns
 SF6_ALBD_ColorVariation_Collection to the high geometry, hides XGen descriptions
 and BAKE_NM_UV_PLANE2, and uses ArnoldRenderTopCamera. It enables and selects
 the AOV in Arnold RenderView, updates the full scene, then extracts that AOV
-from Arnold's merged EXR into the final file's standard RGBA channels. This
-ensures the ColorVariation texture is displayed when opening the EXR, without
-applying a color-management output transform.
+from Arnold's merged EXR into the final file's standard RGBA channels with an
+opaque alpha channel, so the black background is not transparent. This ensures
+the ColorVariation texture is displayed when opening the EXR without applying
+a color-management output transform.
 Square normal-map resolution options
 are 256, 512, 1024, 2048, and 4096; sampling options are Preview (1x1), Low
 (2x2), Medium (4x4), and High (8x8). The defaults are 512 and Preview (1x1).
