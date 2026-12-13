@@ -6,6 +6,8 @@ from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
     BUTTON_CONVERT_TO_GEO,
     BUTTON_LOAD_TEMPLATE,
+    BUTTON_RENDER_FOLDER,
+    BUTTON_RENDER_LOCATION,
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     DROPDOWN_MENUS,
@@ -27,6 +29,7 @@ from characters.xgen_template.constants import (
     STEP_4,
     STEP_5,
     STEP_6,
+    STEP_7,
     STEP_LABELS,
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
@@ -93,6 +96,43 @@ def set_dropdown_placeholder_color(menu_name, placeholder_label):
         )
     else:
         menu.setStyleSheet("")
+
+
+def style_render_folder_controls(has_folder_path):
+    icon_button = find_widget(BUTTON_RENDER_FOLDER)
+    location_button = find_widget(BUTTON_RENDER_LOCATION)
+    if icon_button is None or location_button is None:
+        raise RuntimeError("Maya could not find the X-GenTools render-folder controls.")
+
+    text_color = (
+        "rgb(255, 255, 255)"
+        if has_folder_path
+        else "rgb({}, {}, {})".format(*_PLACEHOLDER_TEXT_COLOR)
+    )
+    location_button.setStyleSheet(
+        "QToolButton, QPushButton {{ "
+        "background-color: rgb(66, 66, 66); color: {}; "
+        "border: 1px solid rgb(88, 88, 88); font-weight: bold; "
+        "padding: 1px 4px; }}"
+        "QToolButton:hover, QPushButton:hover {{ "
+        "background-color: rgb(66, 66, 66); "
+        "border: 1px solid rgb(130, 130, 130); }}"
+        "QToolButton:pressed, QPushButton:pressed {{ "
+        "background-color: rgb(51, 49, 77); "
+        "border: 1px solid rgb(33, 31, 59); color: white; }}"
+        .format(text_color)
+    )
+    icon_button.setStyleSheet(
+        "QToolButton, QPushButton {{ "
+        "background-color: rgb(79, 48, 102); "
+        "border: 1px solid transparent; padding: 0px; }}"
+        "QToolButton:hover, QPushButton:hover {{ "
+        "background-color: rgb(66, 66, 66); "
+        "border: 1px solid rgb(130, 130, 130); }}"
+        "QToolButton:pressed, QPushButton:pressed {{ "
+        "background-color: rgb(51, 49, 77); "
+        "border: 1px solid rgb(33, 31, 59); }}"
+    )
 
 
 def install_dropdown_hover_effects():
@@ -250,7 +290,7 @@ def install_step_hover_effects():
         widget = find_widget(control_name, QtWidgets.QLabel)
         if widget is None:
             continue
-        if control_name == STEP_6:
+        if control_name in (STEP_6, STEP_7):
             hover_filter = StepHoverFilter(
                 widget,
                 str(number),
@@ -385,6 +425,9 @@ def install_fast_tooltips():
                 cmds.button(control_name, query=True, annotation=True),
             )
         )
+    control_help.append(
+        (STEP_7, cmds.text(STEP_7, query=True, annotation=True))
+    )
     for label_name, source_name in sections:
         section_tooltip = cmds.optionMenu(source_name, query=True, annotation=True)
         control_help.append((label_name, section_tooltip))

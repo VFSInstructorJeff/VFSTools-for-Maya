@@ -5,7 +5,7 @@ import os
 
 import maya.cmds as cmds
 
-from characters.xgen_template.paths import project_root
+from characters.xgen_template.paths import condensed_folder_path, project_root
 from characters.xgen_template.qt import load_qt, main_window
 
 
@@ -131,16 +131,6 @@ def confirm_save_all_overwrites(template_filenames, new_count=0):
     )
 
 
-def _short_folder_path(folder_path):
-    scene_path = cmds.file(query=True, sceneName=True)
-    base_path = os.path.dirname(scene_path) if scene_path else project_root()
-    try:
-        relative_path = os.path.relpath(folder_path, base_path)
-    except ValueError:
-        relative_path = folder_path
-    return relative_path.replace("\\", "/")
-
-
 def _open_template_folder(folder_path):
     try:
         if not os.path.isdir(folder_path):
@@ -209,7 +199,7 @@ def confirm_save_new_templates(template_directory, descriptions):
     location_label.setTextFormat(rich_text)
     location_label.setText(
         "New templates will be saved to:<br><b><i>{}</i></b>".format(
-            html.escape(_short_folder_path(template_directory), quote=True)
+            html.escape(condensed_folder_path(template_directory), quote=True)
         )
     )
     location_label.setWordWrap(True)
@@ -271,7 +261,7 @@ def show_empty_template_folder(template_directory):
     location_label.setTextFormat(rich_text)
     location_label.setText(
         "No .json template files were found in:<br><b><i>{}</i></b>".format(
-            html.escape(_short_folder_path(template_directory), quote=True)
+            html.escape(condensed_folder_path(template_directory), quote=True)
         )
     )
     location_label.setWordWrap(True)

@@ -10,6 +10,8 @@ from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
     BUTTON_CONVERT_TO_GEO,
     BUTTON_LOAD_TEMPLATE,
+    BUTTON_RENDER_FOLDER,
+    BUTTON_RENDER_LOCATION,
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     CLEAN_START_BODY_BACKGROUND,
@@ -32,9 +34,11 @@ from characters.xgen_template.constants import (
     MENU_MATERIAL,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
+    OPTION_VAR_RENDER_FOLDER,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
     OPTION_VAR_TOOLTIPS_ENABLED,
+    RENDER_FOLDER_PLACEHOLDER,
     ROW_NUMBER_WIDTH,
     SCROLL_LAYOUT_NAME,
     SELECT_GROUP_LABEL,
@@ -46,6 +50,7 @@ from characters.xgen_template.constants import (
     STEP_4,
     STEP_5,
     STEP_6,
+    STEP_7,
     STEP_NUMBER_COLOR,
     WINDOW_CONTENT_WIDTH,
     WINDOW_HEIGHT,
@@ -80,12 +85,15 @@ from characters.xgen_template.menus import (
     resolve_template_menu_path,
 )
 from characters.xgen_template.paths import (
+    condensed_folder_path,
+    project_root,
     resolve_template_path,
     template_json_files,
     templates_folder,
 )
 from characters.xgen_template.prefs import (
     read_option_var_bool,
+    read_option_var_string,
     write_option_var_bool,
     write_option_var_string,
 )
@@ -96,6 +104,7 @@ from characters.xgen_template.style import (
     install_step_hover_effects,
     set_dropdown_placeholder_color,
     set_footer_text_color,
+    style_render_folder_controls,
     set_workspace_control_fixed_width,
     style_action_button,
 )
@@ -312,6 +321,67 @@ def _convert_to_geo_from_window(*_):
     except Exception as error:
         cmds.warning("[X-Gen Template Tool] Convert to Geo failed: {}".format(error))
         show_message("Convert to Geo Error", str(error), icon="critical")
+
+
+def _refresh_render_folder_display(*_):
+    folder_path = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
+    display_path = (
+        condensed_folder_path(folder_path, collapse_parent_steps=True)
+        if folder_path
+        else RENDER_FOLDER_PLACEHOLDER
+    )
+    location_annotation = _render_folder_annotation(folder_path)
+    cmds.iconTextButton(
+        BUTTON_RENDER_LOCATION,
+        edit=True,
+        label=display_path,
+        annotation=location_annotation,
+    )
+    style_render_folder_controls(bool(folder_path))
+
+
+def _render_folder_annotation(folder_path):
+    return folder_path or ""
+
+
+def _choose_render_folder(*_):
+    try:
+        starting_directory = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
+        if not os.path.isdir(starting_directory):
+            renders_directory = os.path.join(project_root(), "Renders")
+            starting_directory = (
+                renders_directory
+                if os.path.isdir(renders_directory)
+                else project_root()
+            )
+
+        selected = cmds.fileDialog2(
+            fileMode=3,
+            dialogStyle=2,
+            caption="Select Arnold Render Folder",
+            okCaption="Select",
+            startingDirectory=starting_directory,
+        )
+        if not selected:
+            return
+
+        write_option_var_string(
+            OPTION_VAR_RENDER_FOLDER,
+            os.path.normpath(selected[0]),
+        )
+        _refresh_render_folder_display()
+    except Exception as error:
+        cmds.warning(
+            "[X-Gen Template Tool] Select render folder failed: {}".format(error)
+        )
+        show_message("Render Folder Error", str(error), icon="critical")
+
+
+def _refresh_scene_ui(*_):
+    try:
+        refresh_scene_dropdowns()
+    finally:
+        _refresh_render_folder_display()
 
 
 def workspace_ui_script():
@@ -613,7 +683,7 @@ def build_ui():
     cmds.setParent("..")
     refresh_material_menu()
     cmds.scriptJob(
-        event=("SceneOpened", refresh_scene_dropdowns),
+        event=("SceneOpened", _refresh_scene_ui),
         parent=WORKSPACE_CONTROL_NAME,
         replacePrevious=True,
     )
@@ -686,6 +756,54 @@ def build_ui():
     cmds.setParent("..")
     refresh_geo_group_menu()
     install_dropdown_hover_effects()
+
+    cmds.separator(height=3, style="none")
+    cmds.rowLayout(
+        numberOfColumns=3,
+        adjustableColumn=3,
+        columnWidth3=(
+            ROW_NUMBER_WIDTH,
+            22,
+            WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH - 22,
+        ),
+        columnAttach3=("both", "both", "both"),
+        height=FIELD_ROW_HEIGHT,
+        backgroundColor=(0.31, 0.19, 0.40),
+    )
+    _step_number(
+        STEP_7,
+        2,
+        number_color=(0.69, 0.42, 0.88),
+    )
+    render_location_help = _tooltip(
+        250,
+        "<b><i>Select</i></b> the folder where future "
+        "<b><i>Arnold Renders</i></b> will be saved.",
+    )
+    cmds.text(STEP_7, edit=True, annotation=render_location_help)
+    cmds.iconTextButton(
+        BUTTON_RENDER_FOLDER,
+        style="iconOnly",
+        image="folder-closed.png",
+        width=22,
+        height=FIELD_HEIGHT,
+        backgroundColor=(0.31, 0.19, 0.40),
+        command=_choose_render_folder,
+    )
+    cmds.iconTextButton(
+        BUTTON_RENDER_LOCATION,
+        style="textOnly",
+        label=RENDER_FOLDER_PLACEHOLDER,
+        height=FIELD_HEIGHT,
+        align="left",
+        backgroundColor=FIELD_COLOR,
+        annotation=_render_folder_annotation(
+            read_option_var_string(OPTION_VAR_RENDER_FOLDER)
+        ),
+        command=_choose_render_folder,
+    )
+    cmds.setParent("..")
+    _refresh_render_folder_display()
     install_step_hover_effects()
 
     cmds.separator(height=3, style="none")

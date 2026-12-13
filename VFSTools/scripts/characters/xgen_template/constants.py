@@ -16,6 +16,9 @@ MENU_FROM_PREFIX = "xGenToolsFromPrefix"
 MENU_TO_PREFIX = "xGenToolsToPrefix"
 MENU_MATERIAL = "xGenToolsApplyMaterial"
 MENU_GEO_GROUP = "xGenToolsGeoGroup"
+BUTTON_RENDER_FOLDER = "xGenToolsRenderFolderButton"
+BUTTON_RENDER_LOCATION = "xGenToolsRenderLocationButton"
+RENDER_FOLDER_PLACEHOLDER = "Render location..."
 DROPDOWN_MENUS = (
     MENU_TEMPLATE,
     MENU_GENERATION_GROUP,
@@ -31,7 +34,8 @@ STEP_3 = "xGenToolsStep3"
 STEP_4 = "xGenToolsStep4"
 STEP_5 = "xGenToolsStep5"
 STEP_6 = "xGenToolsStep6"
-STEP_LABELS = (STEP_1, STEP_2, STEP_3, STEP_4, STEP_5, STEP_6)
+STEP_7 = "xGenToolsStep7"
+STEP_LABELS = (STEP_1, STEP_2, STEP_3, STEP_4, STEP_5, STEP_6, STEP_7)
 BUTTON_SAVE_TEMPLATE = "xGenToolsSaveTemplateButton"
 BUTTON_SAVE_ALL_TEMPLATES = "xGenToolsSaveAllTemplatesButton"
 BUTTON_LOAD_TEMPLATE = "xGenToolsLoadButton"
@@ -80,6 +84,7 @@ OPTION_VAR_FROM_PREFIX = "xGenTools_FromPrefix"
 OPTION_VAR_TO_PREFIX = "xGenTools_ToPrefix"
 OPTION_VAR_MATERIAL = "xGenTools_Material"
 OPTION_VAR_GEO_GROUP = "xGenTools_GeoGroup"
+OPTION_VAR_RENDER_FOLDER = "xGenTools_RenderFolder"
 OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
 
 # Dropdown labels

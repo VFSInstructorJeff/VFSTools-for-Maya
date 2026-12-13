@@ -19,6 +19,29 @@ def templates_folder():
     return os.path.join(project_root(), TEMPLATE_SUBDIR)
 
 
+def condensed_folder_path(folder_path, collapse_parent_steps=False):
+    if not folder_path:
+        return ""
+
+    scene_path = cmds.file(query=True, sceneName=True)
+    base_path = os.path.dirname(scene_path) if scene_path else project_root()
+    try:
+        relative_path = os.path.relpath(folder_path, base_path)
+    except ValueError:
+        relative_path = folder_path
+    relative_path = relative_path.replace("\\", "/")
+    if collapse_parent_steps:
+        path_parts = relative_path.split("/")
+        parent_steps = 0
+        for path_part in path_parts:
+            if path_part != "..":
+                break
+            parent_steps += 1
+        if parent_steps > 1:
+            relative_path = "../" + "/".join(path_parts[parent_steps:])
+    return relative_path
+
+
 def resolve_template_path(path):
     path = (path or "").strip()
     if not path:
