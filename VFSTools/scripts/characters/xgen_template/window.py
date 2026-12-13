@@ -57,6 +57,7 @@ from characters.xgen_template.dialogs import (
     confirm_save_all_overwrites,
     confirm_save_new_templates,
     show_completion_message,
+    show_empty_template_folder,
     show_message,
 )
 from characters.xgen_template.menus import (
@@ -78,7 +79,11 @@ from characters.xgen_template.menus import (
     refresh_to_prefix_menu,
     resolve_template_menu_path,
 )
-from characters.xgen_template.paths import resolve_template_path
+from characters.xgen_template.paths import (
+    resolve_template_path,
+    template_json_files,
+    templates_folder,
+)
 from characters.xgen_template.prefs import (
     read_option_var_bool,
     write_option_var_bool,
@@ -201,6 +206,9 @@ def _resolve_apply_template_path():
 def _apply_from_window(*_):
     try:
         path = _resolve_apply_template_path()
+        if not path and not template_json_files():
+            show_empty_template_folder(templates_folder())
+            return
 
         generation_group = cmds.optionMenu(
             MENU_GENERATION_GROUP, query=True, value=True

@@ -15,7 +15,8 @@ VFS_Characters shelf button and by Maya when it restores the docked panel.
 Save All uses each description's established template filename (without a
 trailing ``_Description``). For new files, it confirms the destination and
 description list and offers to open the folder; existing files require overwrite
-confirmation.
+confirmation. Load Template offers the template folder when no JSON files are
+available.
 """
 
 from characters.xgen_template.apply import apply_template, clean_start

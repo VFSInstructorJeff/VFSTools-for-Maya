@@ -159,25 +159,11 @@ def _open_template_folder(folder_path):
         show_message("Open Folder Error", str(error), icon="critical")
 
 
-def confirm_save_new_templates(template_directory, descriptions):
-    display_descriptions = [
-        description[:-len("_Description")]
-        if description.endswith("_Description")
-        else description
-        for description in descriptions
-    ]
-    escaped_descriptions = "<br>".join(
-        html.escape(description, quote=False) for description in display_descriptions
-    )
-    count = len(display_descriptions)
-    noun = "Description" if count == 1 else "Descriptions"
+def _warning_dialog(title):
     qt = load_qt()
     QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
     dialog = QtWidgets.QDialog(main_window())
-    dialog.setWindowTitle("Save New XGen Templates?")
-    rich_text = getattr(QtCore.Qt, "RichText", None)
-    if rich_text is None:
-        rich_text = QtCore.Qt.TextFormat.RichText
+    dialog.setWindowTitle(title)
 
     layout = QtWidgets.QGridLayout(dialog)
     layout.setColumnStretch(1, 1)
@@ -196,6 +182,29 @@ def confirm_save_new_templates(template_directory, descriptions):
     layout.addWidget(warning_icon, 0, 0)
 
     content_layout = QtWidgets.QVBoxLayout()
+    layout.addLayout(content_layout, 0, 1)
+    return dialog, layout, content_layout, QtCore, QtWidgets
+
+
+def confirm_save_new_templates(template_directory, descriptions):
+    display_descriptions = [
+        description[:-len("_Description")]
+        if description.endswith("_Description")
+        else description
+        for description in descriptions
+    ]
+    escaped_descriptions = "<br>".join(
+        html.escape(description, quote=False) for description in display_descriptions
+    )
+    count = len(display_descriptions)
+    noun = "Description" if count == 1 else "Descriptions"
+    dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
+        "Save New XGen Templates?"
+    )
+    rich_text = getattr(QtCore.Qt, "RichText", None)
+    if rich_text is None:
+        rich_text = QtCore.Qt.TextFormat.RichText
+
     location_label = QtWidgets.QLabel(dialog)
     location_label.setTextFormat(rich_text)
     location_label.setText(
@@ -228,7 +237,6 @@ def confirm_save_new_templates(template_directory, descriptions):
     )
     descriptions_label.setWordWrap(True)
     content_layout.addWidget(descriptions_label)
-    layout.addLayout(content_layout, 0, 1)
 
     button_row = QtWidgets.QHBoxLayout()
     button_row.addStretch(1)
@@ -249,6 +257,54 @@ def confirm_save_new_templates(template_directory, descriptions):
     if accepted is None:
         accepted = QtWidgets.QDialog.DialogCode.Accepted
     return dialog.result() == accepted
+
+
+def show_empty_template_folder(template_directory):
+    dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
+        "No XGen Templates Found"
+    )
+    rich_text = getattr(QtCore.Qt, "RichText", None)
+    if rich_text is None:
+        rich_text = QtCore.Qt.TextFormat.RichText
+
+    location_label = QtWidgets.QLabel(dialog)
+    location_label.setTextFormat(rich_text)
+    location_label.setText(
+        "No .json template files were found in:<br><b><i>{}</i></b>".format(
+            html.escape(_short_folder_path(template_directory), quote=True)
+        )
+    )
+    location_label.setWordWrap(True)
+    content_layout.addWidget(location_label)
+
+    open_button = QtWidgets.QPushButton("Open", dialog)
+    open_button.clicked.connect(
+        lambda *_: _open_template_folder(template_directory)
+    )
+    open_row = QtWidgets.QHBoxLayout()
+    open_row.addWidget(open_button)
+    open_row.addStretch(1)
+    content_layout.addLayout(open_row)
+    content_layout.addSpacing(8)
+
+    continue_label = QtWidgets.QLabel(dialog)
+    continue_label.setTextFormat(rich_text)
+    continue_label.setText("<b><i>Continue?</i></b>")
+    content_layout.addWidget(continue_label)
+
+    button_row = QtWidgets.QHBoxLayout()
+    button_row.addStretch(1)
+    ok_button = QtWidgets.QPushButton("OK", dialog)
+    ok_button.setDefault(True)
+    ok_button.clicked.connect(dialog.accept)
+    button_row.addWidget(ok_button)
+    button_row.addStretch(1)
+    layout.addLayout(button_row, 1, 0, 1, 2)
+
+    execute = getattr(dialog, "exec", None)
+    if execute is None:
+        execute = dialog.exec_
+    execute()
 
 
 def confirm_template_overwrite(output_path):

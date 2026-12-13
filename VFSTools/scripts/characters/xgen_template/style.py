@@ -40,6 +40,8 @@ _ACTION_BUTTON_FILTERS = []
 _STEP_HOVER_FILTERS = []
 _FAST_TOOLTIP_FILTERS = []
 
+_PLACEHOLDER_TEXT_COLOR = (153, 153, 153)
+
 
 def set_footer_text_color():
     for control_name in (FOOTER_AUTHOR, FOOTER_VERSION):
@@ -67,22 +69,27 @@ def set_dropdown_placeholder_color(menu_name, placeholder_label):
         raise RuntimeError(
             "Maya could not find the X-GenTools dropdown '{}'.".format(menu_name)
         )
-    if menu_name == MENU_TEMPLATE:
-        for index in range(menu.count()):
-            item_color = (
-                QtGui.QColor(220, 220, 220)
-                if menu.itemText(index) == placeholder_label
-                else QtGui.QColor(255, 255, 255)
-            )
-            menu.setItemData(
-                index,
-                QtGui.QBrush(item_color),
-                QtCore.Qt.ForegroundRole,
-            )
+    for index in range(menu.count()):
+        item_text = menu.itemText(index)
+        if item_text == placeholder_label:
+            item_color = QtGui.QColor(*_PLACEHOLDER_TEXT_COLOR)
+        elif menu_name == MENU_TEMPLATE:
+            item_color = QtGui.QColor(255, 255, 255)
+        else:
+            continue
+        menu.setItemData(
+            index,
+            QtGui.QBrush(item_color),
+            QtCore.Qt.ForegroundRole,
+        )
+
     if value == placeholder_label:
+        placeholder_color = "rgb({}, {}, {})".format(*_PLACEHOLDER_TEXT_COLOR)
         menu.setStyleSheet(
-            "QComboBox { background-color: rgb(66, 66, 66); "
-            "color: rgb(220, 220, 220); }"
+            "QComboBox {{ background-color: rgb(66, 66, 66); color: {}; }} "
+            "QComboBox:disabled {{ color: {}; }}".format(
+                placeholder_color, placeholder_color
+            )
         )
     else:
         menu.setStyleSheet("")
