@@ -144,10 +144,27 @@ def confirm_render_textures_run(
     if rich_text is None:
         rich_text = QtCore.Qt.TextFormat.RichText
 
+    convert_layout = QtWidgets.QHBoxLayout()
+    convert_layout.setSpacing(4)
+    convert_layout.setContentsMargins(0, 0, 0, 0)
+    convert_checkbox = QtWidgets.QCheckBox(dialog)
+    convert_checkbox.setChecked(True)
+    convert_checkbox.setFixedWidth(18)
+    align_top = getattr(QtCore.Qt, "AlignTop", None)
+    if align_top is None:
+        align_top = QtCore.Qt.AlignmentFlag.AlignTop
+    convert_layout.addWidget(convert_checkbox, 0, align_top)
+    convert_detail = QtWidgets.QLabel(
+        "<b>CONVERT TO GEOMETRY</b><br>Converts fresh every time.",
+        dialog,
+    )
+    convert_detail.setTextFormat(rich_text)
+    convert_layout.addWidget(convert_detail)
+    content_layout.addLayout(convert_layout)
+    content_layout.addSpacing(0)
+
     intro = QtWidgets.QLabel(
-        "<b><i>NOTE: All renders will respect the selected size &amp; quality.</i>"
-        "</b><br><br>XGen descriptions will be converted to geometry "
-        "before rendering.",
+        "<b><i>NOTE: Render Size sets output size. Sampling Quality applies to Transfer Maps only.</i></b>",
         dialog,
     )
     intro.setTextFormat(rich_text)
@@ -218,6 +235,7 @@ def confirm_render_textures_run(
     if dialog.result() != accepted:
         return None
     return (
+        convert_checkbox.isChecked(),
         normal_checkbox.isChecked(),
         color_checkbox.isChecked(),
         opacity_checkbox.isChecked(),

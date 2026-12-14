@@ -10,7 +10,6 @@ from contextlib import ExitStack
 import maya.cmds as cmds
 
 from characters.xgen_template.constants import (
-    ARNOLD_COLOR_RENDER_SETTINGS,
     COLOR_VARIATION_AOV,
     COLOR_VARIATION_CAMERA,
     COLOR_VARIATION_DISPLAY_LAYER,
@@ -22,23 +21,23 @@ from characters.xgen_template.constants import (
 )
 
 
-def arnold_settings_for_quality(quality):
-    for label, resolution, camera_aa in ARNOLD_COLOR_RENDER_SETTINGS:
-        if quality == label:
-            return resolution, camera_aa
-    raise ValueError("Select a valid Arnold render quality.")
-
-
-def apply_arnold_quality_settings(quality):
-    resolution, camera_aa = arnold_settings_for_quality(quality)
+def apply_arnold_render_settings(resolution):
+    resolution = int(resolution)
+    if resolution < 1:
+        raise ValueError("Select a valid Arnold render size.")
     _ensure_arnold_options()
     cmds.setAttr(
         "defaultRenderGlobals.currentRenderer", "arnold", type="string"
     )
     cmds.setAttr("defaultResolution.width", resolution)
     cmds.setAttr("defaultResolution.height", resolution)
-    cmds.setAttr("defaultArnoldRenderOptions.AASamples", camera_aa)
-    return resolution, camera_aa
+    cmds.setAttr("defaultArnoldRenderOptions.AASamples", 6)
+    return resolution, 6
+
+
+def apply_arnold_quality_settings(_quality):
+    """Compatibility callback: Transfer Maps quality never changes Arnold."""
+    return None
 
 
 def _ensure_arnold_options():
@@ -97,8 +96,8 @@ def validate_opacity_setup():
     return camera, material
 
 
-def render_color_variation(output_path, quality, source_meshes):
-    resolution, _ = apply_arnold_quality_settings(quality)
+def render_color_variation(output_path, resolution, source_meshes):
+    resolution, _ = apply_arnold_render_settings(resolution)
     if not source_meshes:
         raise RuntimeError("No source meshes are available for the Arnold render.")
     if os.path.splitext(output_path)[1].lower() != ".exr":
@@ -131,7 +130,7 @@ def render_color_variation(output_path, quality, source_meshes):
         )
 
         with ExitStack() as cleanup:
-            resolution, _ = apply_arnold_quality_settings(quality)
+            resolution, _ = apply_arnold_render_settings(resolution)
 
             cmds.setAttr(display_layer + ".visibility", True)
             _set_temporary_visibility(cleanup, high_group, True)
@@ -222,9 +221,9 @@ def render_color_variation(output_path, quality, source_meshes):
     return output_path
 
 
-def render_opacity_map(output_path, quality):
-    """Render opacity using the selected Arnold quality and save an RGBA EXR."""
-    resolution, _ = apply_arnold_quality_settings(quality)
+def render_opacity_map(output_path, resolution):
+    """Render opacity at the selected output size and save an RGBA EXR."""
+    resolution, _ = apply_arnold_render_settings(resolution)
     if os.path.splitext(output_path)[1].lower() != ".exr":
         raise ValueError("The opacity-map render output must be an EXR file.")
     if not os.path.isdir(os.path.dirname(output_path)):

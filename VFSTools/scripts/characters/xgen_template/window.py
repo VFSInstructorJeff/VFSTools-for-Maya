@@ -9,8 +9,7 @@ import maya.cmds as cmds
 
 from characters.xgen_template.apply import apply_template, clean_start
 from characters.xgen_template.arnold_render import (
-    apply_arnold_quality_settings,
-    arnold_settings_for_quality,
+    apply_arnold_render_settings,
     render_color_variation,
     render_opacity_map,
     validate_color_variation_setup,
@@ -519,7 +518,7 @@ def _convert_to_geo():
         "xgmGeoRender -pb "
         "-convertSelected 0 "
         "-combineMesh 0 "
-        "-useWidthRamp 0 "
+        "-useWidthRamp 1 "
         "-insertWidthSpan 1 "
         "-widthSpanNum 10 "
         "-curvature 1.0 "
@@ -537,6 +536,30 @@ def _convert_to_geo():
         cmds.parent(created_groups, target_group)
 
 
+def _delete_converted_geo(target_group):
+    """Delete prior XGen conversion groups while preserving other scene geo."""
+    convert_name = re.compile(r"_Description_convert\d*$", re.IGNORECASE)
+    descendants = cmds.listRelatives(
+        target_group,
+        allDescendents=True,
+        type="transform",
+        fullPath=True,
+    ) or []
+    converted_groups = {
+        node
+        for node in descendants
+        if convert_name.search(_node_leaf_name(node))
+    }
+    top_level_groups = []
+    for node in converted_groups:
+        parents = cmds.listRelatives(node, parent=True, fullPath=True) or []
+        if not parents or parents[0] not in converted_groups:
+            top_level_groups.append(node)
+    if top_level_groups:
+        cmds.delete(top_level_groups)
+    return len(top_level_groups)
+
+
 def _mesh_transforms_under_group(group_path):
     transforms = set()
     for shape in _mesh_shapes_under_group(group_path):
@@ -544,6 +567,33 @@ def _mesh_transforms_under_group(group_path):
         if parents:
             transforms.add(parents[0])
     return sorted(transforms)
+
+
+def _unhide_normal_map_source_plane(source_group):
+    source_name = "BAKE_NM_UV_PLANE2"
+    descendants = cmds.listRelatives(
+        source_group,
+        allDescendents=True,
+        type="transform",
+        fullPath=True,
+    ) or []
+    matches = [
+        node for node in descendants if _node_leaf_name(node) == source_name
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(
+            "Expected one '{}' transform under '{}'; found {}.".format(
+                source_name,
+                _node_leaf_name(source_group),
+                len(matches),
+            )
+        )
+
+    source_transform = matches[0]
+    if not cmds.getAttr(source_transform + ".visibility"):
+        cmds.setAttr(source_transform + ".visibility", True)
+        cmds.refresh(force=True)
+    return source_transform
 
 
 def _normal_map_search_offset(target_shape):
@@ -625,6 +675,20 @@ def _record_render_estimate(
         )
 
 
+def _finish_if_render_canceled(monitor, bake_seconds, render_seconds):
+    if monitor is None or not monitor.is_cancel_requested():
+        return False
+    monitor.finish(
+        False,
+        "Canceled by user.",
+        bake_seconds=bake_seconds,
+        render_seconds=render_seconds,
+        canceled=True,
+    )
+    show_completion_message("Render canceled.")
+    return True
+
+
 def _render_textures_from_window(*_):
     geometry_created = False
     normal_map_created = False
@@ -646,14 +710,22 @@ def _render_textures_from_window(*_):
         if render_options is None:
             return
         (
+            convert_to_geometry,
             render_normal_map,
             render_color_variation_enabled,
             render_opacity_enabled,
         ) = render_options
-        if not any(render_options):
+        texture_render_options = render_options[1:]
+        if not convert_to_geometry and not any(texture_render_options):
             show_completion_message("No textures selected; nothing was rendered.")
             return
 
+        render_size_option = cmds.optionMenu(
+            MENU_RENDER_SIZE, query=True, value=True
+        )
+        if render_size_option not in NORMAL_BAKE_RESOLUTION_OPTIONS:
+            raise RuntimeError("Select a valid render size.")
+        render_size = int(render_size_option)
         if render_normal_map:
             resolution, supersampling, sampling_quality = (
                 _selected_normal_map_settings()
@@ -661,21 +733,13 @@ def _render_textures_from_window(*_):
         else:
             resolution = None
             supersampling = None
-            sampling_quality = cmds.optionMenu(
-                MENU_SAMPLING_QUALITY,
-                query=True,
-                value=True,
-            )
-            if sampling_quality not in dict(NORMAL_BAKE_SAMPLING_OPTIONS):
-                raise RuntimeError("Select a valid Arnold render quality.")
+            sampling_quality = None
 
         if render_normal_map:
             target_transform, target_shape = _resolve_normal_map_target()
 
         if render_color_variation_enabled:
-            color_arnold_resolution, color_camera_aa = arnold_settings_for_quality(
-                sampling_quality
-            )
+            color_arnold_resolution, color_camera_aa = render_size, 6
             validate_color_variation_setup()
         else:
             color_arnold_resolution = None
@@ -683,9 +747,7 @@ def _render_textures_from_window(*_):
 
         if render_opacity_enabled:
             validate_opacity_setup()
-            opacity_arnold_resolution, opacity_camera_aa = (
-                arnold_settings_for_quality(sampling_quality)
-            )
+            opacity_arnold_resolution, opacity_camera_aa = render_size, 6
         else:
             opacity_arnold_resolution = None
             opacity_camera_aa = None
@@ -709,31 +771,99 @@ def _render_textures_from_window(*_):
         destination_group = cmds.optionMenu(
             MENU_GEO_GROUP, query=True, value=True
         )
-        if (
-            not destination_group
-            or _node_leaf_name(destination_group) != GEO_GROUP_NAME
-        ):
-            raise RuntimeError(
-                "Set Step 1's destination group to '{}' so converted geometry "
-                "is available to the selected render(s).".format(GEO_GROUP_NAME)
-            )
+        if convert_to_geometry or render_normal_map or render_color_variation_enabled:
+            if (
+                not destination_group
+                or _node_leaf_name(destination_group) != GEO_GROUP_NAME
+            ):
+                raise RuntimeError(
+                    "Set Step 1's destination group to '{}' so converted geometry "
+                    "is available to the selected render(s).".format(GEO_GROUP_NAME)
+                )
 
         if render_opacity_enabled or render_color_variation_enabled:
-            arnold_resolution, camera_aa = apply_arnold_quality_settings(
-                sampling_quality
+            arnold_resolution, camera_aa = apply_arnold_render_settings(
+                render_size
+            )
+        monitor_stages = []
+        if render_normal_map:
+            monitor_stages.append(
+                {
+                    "key": "normal",
+                    "label": "NORMAL MAP (transfer maps)",
+                    "settings": "{} \u00d7 {} / {}".format(
+                        resolution,
+                        resolution,
+                        "Transfer Maps sampling",
+                    ),
+                }
+            )
+        if render_color_variation_enabled:
+            monitor_stages.append(
+                {
+                    "key": "color",
+                    "label": "COLOR VARIATION (arnold)",
+                    "settings": "{} \u00d7 {} / {}".format(
+                        color_arnold_resolution,
+                        color_arnold_resolution,
+                        "Camera AA 6",
+                    ),
+                }
+            )
+        if render_opacity_enabled:
+            monitor_stages.append(
+                {
+                    "key": "opacity",
+                    "label": "OPACITY (arnold)",
+                    "settings": "{} \u00d7 {} / {}".format(
+                        opacity_arnold_resolution,
+                        opacity_arnold_resolution,
+                        "Camera AA 6",
+                    ),
+                }
             )
         monitor = RenderProgressMonitor(
-            resolution if render_normal_map else None,
-            sampling_quality,
-            arnold_resolution,
-            camera_aa,
+            conversion_enabled=convert_to_geometry,
+            stages=monitor_stages,
         )
         monitor.start()
-        _convert_to_geo()
-        geometry_created = True
+        if _finish_if_render_canceled(
+            monitor,
+            bake_seconds,
+            arnold_render_seconds,
+        ):
+            return
+        if render_normal_map:
+            _unhide_normal_map_source_plane(source_group)
+        if convert_to_geometry:
+            monitor.start_conversion()
+            _delete_converted_geo(source_group)
+            _convert_to_geo()
+            if _finish_if_render_canceled(
+                monitor,
+                bake_seconds,
+                arnold_render_seconds,
+            ):
+                geometry_created = True
+                return
+            monitor.complete_conversion()
+            geometry_created = True
+            if not any(texture_render_options):
+                monitor.finish(True, "Converted fresh geometry.")
+                show_completion_message("Converted XGen descriptions to geometry.")
+                return
+        else:
+            monitor.set_phase("prepare", "Using existing converted geometry")
+        if _finish_if_render_canceled(
+            monitor,
+            bake_seconds,
+            arnold_render_seconds,
+        ):
+            return
         monitor.set_phase("prepare", "Preparing selected texture renders")
         source_meshes = _mesh_transforms_under_group(source_group)
-        if not source_meshes:
+        needs_source_meshes = render_normal_map or render_color_variation_enabled
+        if needs_source_meshes and not source_meshes:
             raise RuntimeError(
                 "No non-intermediate source meshes were found under '{}'.".format(
                     GEO_GROUP_NAME
@@ -755,9 +885,17 @@ def _render_textures_from_window(*_):
             )
             source_face_count = 0
 
+        if _finish_if_render_canceled(
+            monitor,
+            bake_seconds,
+            arnold_render_seconds,
+        ):
+            return
+
         if render_normal_map:
             search_offset = _normal_map_search_offset(target_shape)
             search_cage = _normal_map_search_cage(target_shape)
+            _unhide_normal_map_source_plane(source_group)
             work_units = normal_map_work_units(
                 resolution,
                 supersampling,
@@ -773,7 +911,11 @@ def _render_textures_from_window(*_):
                 if os.path.isfile(normal_output_path)
                 else None
             )
-            monitor.start_bake(estimated_seconds, estimate_confidence)
+            monitor.start_texture(
+                "normal",
+                estimated_seconds,
+                estimate_confidence,
+            )
             bake_started = time.perf_counter()
             cmds.waitCursor(state=True)
             try:
@@ -831,8 +973,21 @@ def _render_textures_from_window(*_):
 
             _record_render_estimate(work_units, bake_seconds, estimate_history)
             normal_map_created = True
+            if _finish_if_render_canceled(
+                monitor,
+                bake_seconds,
+                arnold_render_seconds,
+            ):
+                return
+            monitor.complete_texture("normal")
 
         if render_color_variation_enabled:
+            if _finish_if_render_canceled(
+                monitor,
+                bake_seconds,
+                arnold_render_seconds,
+            ):
+                return
             monitor.set_phase(
                 "prepare_arnold",
                 "Preparing Arnold color-variation render",
@@ -857,14 +1012,15 @@ def _render_textures_from_window(*_):
                 if os.path.isfile(color_output_path)
                 else None
             )
-            monitor.start_arnold_render(
+            monitor.start_texture(
+                "color",
                 arnold_estimated_seconds,
                 arnold_estimate_confidence,
             )
             arnold_started = time.perf_counter()
             render_color_variation(
                 color_output_path,
-                sampling_quality,
+                render_size,
                 source_meshes,
             )
             color_render_seconds = time.perf_counter() - arnold_started
@@ -889,8 +1045,21 @@ def _render_textures_from_window(*_):
                 OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
             )
             color_variation_created = True
+            if _finish_if_render_canceled(
+                monitor,
+                bake_seconds,
+                arnold_render_seconds,
+            ):
+                return
+            monitor.complete_texture("color")
 
         if render_opacity_enabled:
+            if _finish_if_render_canceled(
+                monitor,
+                bake_seconds,
+                arnold_render_seconds,
+            ):
+                return
             monitor.set_phase(
                 "prepare_arnold",
                 "Preparing Arnold opacity-map render",
@@ -915,7 +1084,8 @@ def _render_textures_from_window(*_):
                 if os.path.isfile(opacity_output_path)
                 else None
             )
-            monitor.start_arnold_render(
+            monitor.start_texture(
+                "opacity",
                 opacity_estimated_seconds,
                 opacity_estimate_confidence,
             )
@@ -926,7 +1096,7 @@ def _render_textures_from_window(*_):
             opacity_started = time.perf_counter()
             render_opacity_map(
                 opacity_output_path,
-                sampling_quality,
+                render_size,
             )
             opacity_render_seconds = time.perf_counter() - opacity_started
             arnold_render_seconds = (
@@ -953,6 +1123,13 @@ def _render_textures_from_window(*_):
                 OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
             )
             opacity_map_created = True
+            if _finish_if_render_canceled(
+                monitor,
+                bake_seconds,
+                arnold_render_seconds,
+            ):
+                return
+            monitor.complete_texture("opacity")
 
         completed_outputs = []
         if render_normal_map:
@@ -977,19 +1154,30 @@ def _render_textures_from_window(*_):
             "Rendered {}.".format(" and ".join(completed_outputs))
         )
     except Exception as error:
+        canceled_by_user = (
+            monitor is not None and monitor.is_cancel_requested()
+        )
         if monitor is not None:
             try:
                 monitor.finish(
                     False,
-                    "Render failed: {}".format(error),
+                    (
+                        "Canceled by user."
+                        if canceled_by_user
+                        else "Render failed: {}".format(error)
+                    ),
                     bake_seconds=bake_seconds,
                     render_seconds=arnold_render_seconds,
+                    canceled=canceled_by_user,
                 )
             except OSError as monitor_error:
                 cmds.warning(
                     "[X-Gen Template Tool] Could not update the render monitor: "
                     "{}".format(monitor_error)
                 )
+        if canceled_by_user:
+            show_completion_message("Render canceled.")
+            return
         message = str(error)
         if geometry_created:
             message += (
@@ -1420,7 +1608,7 @@ def build_ui():
         hover_color=(214, 183, 57),
     )
 
-    # Render-texture workflow: destination group and output folder.
+    # Render-texture workflow: destination group and render settings.
     cmds.separator(height=4, style="none")
     cmds.separator(style="single", height=5)
     _begin_step_row(
@@ -1443,6 +1631,46 @@ def build_ui():
     cmds.setParent("..")
     refresh_geo_group_menu()
 
+    _begin_step_row(
+        STEP_9,
+        2,
+        row_color=(0.31, 0.19, 0.40),
+        number_color=(0.69, 0.42, 0.88),
+    )
+    _dropdown(
+        MENU_SAMPLING_QUALITY,
+        persist_sampling_quality_selection,
+        refresh_sampling_quality_menu,
+        _tooltip(
+            235,
+            "<b><i>Choose</i></b> Transfer Maps<br>"
+            "<b><i>Supersampling Quality</i></b> from Preview to High.<br>"
+            "This setting only affects Normal Map creation.",
+        ),
+    )
+    cmds.setParent("..")
+    refresh_sampling_quality_menu()
+
+    _begin_step_row(
+        STEP_8,
+        3,
+        row_color=(0.31, 0.19, 0.40),
+        number_color=(0.69, 0.42, 0.88),
+    )
+    _dropdown(
+        MENU_RENDER_SIZE,
+        persist_render_size_selection,
+        refresh_render_size_menu,
+        _tooltip(
+            235,
+            "<b><i>Choose</i></b> the square output<br>"
+            "<b><i>Render Size</i></b> from 256 to 4096.<br>"
+            "This sets the size for Transfer Maps and Arnold.",
+        ),
+    )
+    cmds.setParent("..")
+    refresh_render_size_menu()
+
     cmds.separator(height=3, style="none")
     cmds.rowLayout(
         numberOfColumns=3,
@@ -1458,7 +1686,7 @@ def build_ui():
     )
     _step_number(
         STEP_7,
-        2,
+        4,
         number_color=(0.69, 0.42, 0.88),
     )
     render_location_help = _tooltip(
@@ -1491,45 +1719,6 @@ def build_ui():
     cmds.setParent("..")
     _refresh_render_folder_display()
 
-    _begin_step_row(
-        STEP_8,
-        3,
-        row_color=(0.31, 0.19, 0.40),
-        number_color=(0.69, 0.42, 0.88),
-    )
-    _dropdown(
-        MENU_RENDER_SIZE,
-        persist_render_size_selection,
-        refresh_render_size_menu,
-        _tooltip(
-            235,
-            "<b><i>Choose</i></b> the square normal-map<br>"
-            "<b><i>Render Size</i></b> from 256 to 4096.",
-        ),
-    )
-    cmds.setParent("..")
-    refresh_render_size_menu()
-
-    _begin_step_row(
-        STEP_9,
-        4,
-        row_color=(0.31, 0.19, 0.40),
-        number_color=(0.69, 0.42, 0.88),
-    )
-    _dropdown(
-        MENU_SAMPLING_QUALITY,
-        persist_sampling_quality_selection,
-        refresh_sampling_quality_menu,
-        _tooltip(
-            235,
-            "<b><i>Choose</i></b> the Transfer Maps<br>"
-            "<b><i>Sampling Quality</i></b> from Preview to High.<br>"
-            "This also sets Arnold render size and Camera AA.",
-        ),
-    )
-    cmds.setParent("..")
-    refresh_sampling_quality_menu()
-
     install_dropdown_hover_effects()
     install_step_hover_effects()
 
@@ -1544,7 +1733,7 @@ def build_ui():
             "either texture is selected.<br>"
             "<b><i>Step 1: Normal Map</i></b> Bake from<br>"
             "<b><i>BAKE_NM_HIGH</i></b> onto <b><i>BAKE_NM_LOW</i></b><br>"
-            "using the render size and quality controls.<br>"
+            "using the render size and Transfer Maps quality controls.<br>"
             "<b><i>Step 2: Color Variation</i></b> Assign the<br>"
             "color-variation material, hide the bake plane,<br>"
             "and render an Arnold EXR with the configured<br>"

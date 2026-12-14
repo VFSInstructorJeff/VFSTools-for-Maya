@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime
 
 
 _INITIAL_SECONDS_PER_WORK_UNIT = 5.0
@@ -147,10 +148,8 @@ class RenderProgressMonitor(object):
 
     def __init__(
         self,
-        resolution,
-        quality,
-        arnold_resolution=None,
-        camera_aa=None,
+        conversion_enabled=True,
+        stages=None,
     ):
         descriptor, self.state_path = tempfile.mkstemp(
             prefix="xgentools-render-", suffix=".json"
@@ -158,22 +157,22 @@ class RenderProgressMonitor(object):
         os.close(descriptor)
         self.ready_path = self.state_path + ".ready"
         self.log_path = self.state_path + ".log"
+        self.cancel_path = self.state_path + ".cancel"
         self.process = None
         now = time.time()
         self.state = {
             "status": "running",
-            "phase": "convert",
-            "phase_label": "Preparing converted render geometry",
             "started_at": now,
-            "phase_started_at": now,
-            "estimated_seconds": None,
-            "estimate_confidence": "",
-            "settings": _format_settings(
-                resolution,
-                quality,
-                arnold_resolution,
-                camera_aa,
-            ),
+            "conversion": {
+                "status": "pending" if conversion_enabled else "skipped",
+                "started_at": None,
+                "finished_at": None,
+            },
+            "stages": [
+                dict(stage, status="pending", started_at=None, finished_at=None)
+                for stage in (stages or [])
+            ],
+            "message": "Preparing render steps.",
             "parent_pid": os.getpid(),
         }
 
@@ -231,50 +230,92 @@ class RenderProgressMonitor(object):
         )
 
     def set_phase(self, phase, label):
-        self.state.update(
+        self.state["message"] = label
+        _write_json(self.state_path, self.state)
+
+    def start_conversion(self):
+        conversion = self.state["conversion"]
+        conversion["status"] = "running"
+        conversion["started_at"] = time.time()
+        _write_json(self.state_path, self.state)
+
+    def complete_conversion(self):
+        conversion = self.state["conversion"]
+        conversion["status"] = "complete"
+        conversion["finished_at"] = time.time()
+        _write_json(self.state_path, self.state)
+
+    def start_texture(self, key, estimated_seconds, confidence):
+        stage = self._stage(key)
+        stage.update(
             {
                 "status": "running",
-                "phase": phase,
-                "phase_label": label,
-                "phase_started_at": time.time(),
+                "started_at": time.time(),
+                "estimated_seconds": int(estimated_seconds),
+                "estimate_confidence": confidence,
             }
         )
+        self.state["message"] = "Rendering {}.".format(stage["label"])
         _write_json(self.state_path, self.state)
+
+    def complete_texture(self, key):
+        stage = self._stage(key)
+        stage["status"] = "complete"
+        stage["finished_at"] = time.time()
+        _write_json(self.state_path, self.state)
+
+    def is_cancel_requested(self):
+        return os.path.isfile(self.cancel_path)
+
+    def _stage(self, key):
+        for stage in self.state["stages"]:
+            if stage["key"] == key:
+                return stage
+        raise KeyError("Unknown render-monitor stage: {}".format(key))
 
     def start_bake(self, estimated_seconds, confidence):
-        now = time.time()
-        self.state.update(
-            {
-                "status": "running",
-                "phase": "bake",
-                "phase_label": "Baking normal map",
-                "phase_started_at": now,
-                "estimated_seconds": int(estimated_seconds),
-                "estimate_confidence": confidence,
-            }
-        )
-        _write_json(self.state_path, self.state)
+        self.start_texture("normal", estimated_seconds, confidence)
 
-    def start_arnold_render(self, estimated_seconds, confidence):
-        now = time.time()
-        self.state.update(
-            {
-                "status": "running",
-                "phase": "arnold_render",
-                "phase_label": "Rendering color variation with Arnold",
-                "phase_started_at": now,
-                "estimated_seconds": int(estimated_seconds),
-                "estimate_confidence": confidence,
-            }
-        )
-        _write_json(self.state_path, self.state)
+    def start_arnold_render(self, estimated_seconds, confidence, stage="color"):
+        self.start_texture(stage, estimated_seconds, confidence)
 
-    def finish(self, success, message, bake_seconds=None, render_seconds=None):
+    def finish(
+        self,
+        success,
+        message,
+        bake_seconds=None,
+        render_seconds=None,
+        canceled=False,
+    ):
+        now = time.time()
+        if not success:
+            conversion = self.state["conversion"]
+            if conversion["status"] == "running":
+                conversion["status"] = "canceled" if canceled else "failed"
+                conversion["finished_at"] = now
+            elif canceled and conversion["status"] == "pending":
+                conversion["status"] = "canceled"
+            for stage in self.state["stages"]:
+                if stage["status"] == "running":
+                    stage["status"] = "canceled" if canceled else "failed"
+                    stage["finished_at"] = now
+                elif stage["status"] == "pending":
+                    stage["status"] = "canceled" if canceled else "skipped"
+        else:
+            for stage in self.state["stages"]:
+                if stage["status"] == "pending":
+                    stage["status"] = "skipped"
         self.state.update(
             {
-                "status": "complete" if success else "failed",
-                "phase_label": message,
-                "finished_at": time.time(),
+                "status": (
+                    "canceled"
+                    if canceled
+                    else "complete"
+                    if success
+                    else "failed"
+                ),
+                "message": message,
+                "finished_at": now,
                 "bake_seconds": bake_seconds,
                 "render_seconds": render_seconds,
             }
@@ -301,7 +342,7 @@ class RenderProgressMonitor(object):
 
     def cleanup(self):
         _remove_temporary_files(
-            (self.state_path, self.ready_path, self.log_path)
+            (self.state_path, self.ready_path, self.log_path, self.cancel_path)
         )
 
 
@@ -357,6 +398,46 @@ def _parent_process_exists(process_id):
 def _monitor_main(state_path, ready_path):
     QtCore, QtWidgets = _load_qt()
 
+    class DraggableTitleBar(QtWidgets.QFrame):
+        def __init__(self, window):
+            super(DraggableTitleBar, self).__init__(window)
+            self._window = window
+            self.drag_offset = None
+
+        def mousePressEvent(self, event):
+            left_button = _enum_value(QtCore.Qt, "LeftButton", "MouseButton")
+            if event.button() == left_button:
+                global_position = getattr(event, "globalPosition", None)
+                cursor_position = (
+                    global_position().toPoint()
+                    if global_position is not None
+                    else event.globalPos()
+                )
+                self.drag_offset = (
+                    cursor_position - self._window.frameGeometry().topLeft()
+                )
+                event.accept()
+                return
+            super(DraggableTitleBar, self).mousePressEvent(event)
+
+        def mouseMoveEvent(self, event):
+            left_button = _enum_value(QtCore.Qt, "LeftButton", "MouseButton")
+            if self.drag_offset is not None and event.buttons() & left_button:
+                global_position = getattr(event, "globalPosition", None)
+                cursor_position = (
+                    global_position().toPoint()
+                    if global_position is not None
+                    else event.globalPos()
+                )
+                self._window.move(cursor_position - self.drag_offset)
+                event.accept()
+                return
+            super(DraggableTitleBar, self).mouseMoveEvent(event)
+
+        def mouseReleaseEvent(self, event):
+            self.drag_offset = None
+            super(DraggableTitleBar, self).mouseReleaseEvent(event)
+
     class ProgressWindow(QtWidgets.QDialog):
         def __init__(self):
             super(ProgressWindow, self).__init__()
@@ -364,50 +445,267 @@ def _monitor_main(state_path, ready_path):
                 QtCore.Qt, "WindowStaysOnTopHint", "WindowType"
             )
             tool_window = _enum_value(QtCore.Qt, "Tool", "WindowType")
-            self.setWindowFlags(self.windowFlags() | always_on_top | tool_window)
+            frameless_hint = _enum_value(
+                QtCore.Qt, "FramelessWindowHint", "WindowType"
+            )
+            flags = self.windowFlags() | always_on_top | tool_window | frameless_hint
+            self.setWindowFlags(flags)
             self.setWindowTitle("Render Textures Progress")
-            self.setMinimumWidth(440)
+            self.setMinimumWidth(700)
             self.setStyleSheet(
                 "QDialog { background: #2b2b2b; color: #eeeeee; }"
                 "QLabel { color: #eeeeee; }"
-                "QProgressBar { border: 1px solid #555; text-align: center; }"
+                "QProgressBar { border: 1px solid #777; text-align: center; "
+                "min-height: 36px; font-size: 15px; }"
                 "QProgressBar::chunk { background: #8c55a8; }"
             )
 
-            layout = QtWidgets.QVBoxLayout(self)
-            self.phase_label = QtWidgets.QLabel()
-            self.phase_label.setWordWrap(True)
-            self.phase_label.setStyleSheet("font-weight: bold; font-size: 14px;")
-            layout.addWidget(self.phase_label)
+            outer_layout = QtWidgets.QVBoxLayout(self)
+            outer_layout.setContentsMargins(0, 0, 0, 0)
+            outer_layout.setSpacing(0)
 
-            self.settings_label = QtWidgets.QLabel()
-            layout.addWidget(self.settings_label)
+            title_bar = DraggableTitleBar(self)
+            title_bar.setFixedHeight(29)
+            title_bar.setStyleSheet("QFrame { background-color: #eeeeee; }")
+            title_layout = QtWidgets.QHBoxLayout(title_bar)
+            title_layout.setContentsMargins(10, 0, 10, 0)
+            title_label = QtWidgets.QLabel("Render Textures Progress")
+            title_label.setStyleSheet("color: #666666; font-size: 13px;")
+            transparent_mouse = _enum_value(
+                QtCore.Qt, "WA_TransparentForMouseEvents", "WidgetAttribute"
+            )
+            title_label.setAttribute(transparent_mouse, True)
+            title_layout.addWidget(title_label)
+            outer_layout.addWidget(title_bar)
 
-            self.progress_bar = QtWidgets.QProgressBar()
-            self.progress_bar.setRange(0, 100)
-            self.progress_bar.setValue(0)
-            self.progress_bar.setFormat("Preparing")
-            layout.addWidget(self.progress_bar)
-
-            self.elapsed_label = QtWidgets.QLabel()
-            layout.addWidget(self.elapsed_label)
-
-            self.estimate_label = QtWidgets.QLabel()
-            layout.addWidget(self.estimate_label)
-
+            body = QtWidgets.QWidget(self)
+            outer_layout.addWidget(body)
+            layout = QtWidgets.QVBoxLayout(body)
+            layout.setContentsMargins(18, 14, 18, 16)
+            layout.setSpacing(9)
+            self.conversion_widgets = None
+            self.stage_widgets = {}
+            self.overall_time_label = QtWidgets.QLabel()
+            self.overall_time_label.setWordWrap(True)
+            self.overall_time_label.setAlignment(
+                _enum_value(QtCore.Qt, "AlignCenter", "AlignmentFlag")
+            )
             self.note_label = QtWidgets.QLabel(
-                "Countdown is an estimate, not measured render progress."
+                "Countdowns are approximate.", self
             )
             self.note_label.setStyleSheet("color: #aaaaaa;")
-            layout.addWidget(self.note_label)
 
-            self.terminal = False
+            try:
+                with open(state_path, "r", encoding="utf-8") as state_file:
+                    initial_state = json.load(state_file)
+            except (OSError, ValueError):
+                initial_state = {}
+
+            conversion = initial_state.get("conversion", {})
+            self.conversion_widgets = self._add_section(
+                layout,
+                "CONVERT TO GEOMETRY",
+                "Converts fresh every time."
+                if conversion.get("status") != "skipped"
+                else "Skipped; using existing geometry.",
+                separator=True,
+            )
+            stages = initial_state.get("stages", [])
+            for index, stage in enumerate(stages):
+                self.stage_widgets[stage["key"]] = self._add_section(
+                    layout,
+                    stage["label"],
+                    stage.get("settings", ""),
+                    separator=index < len(stages) - 1,
+                )
+
+            layout.addWidget(self._separator())
+            all_renders_label = QtWidgets.QLabel("ALL RENDERS")
+            all_renders_label.setAlignment(
+                _enum_value(QtCore.Qt, "AlignCenter", "AlignmentFlag")
+            )
+            all_renders_label.setStyleSheet("font-size: 16px; color: #cccccc;")
+            layout.addWidget(all_renders_label)
+            layout.addWidget(self._separator())
+            layout.addWidget(self.overall_time_label)
+            self.note_label.setVisible(False)
+            button_row = QtWidgets.QHBoxLayout()
+            button_row.addStretch(1)
+            self.completed_button = QtWidgets.QPushButton("DONE")
+            self.completed_button.setEnabled(False)
+            self.completed_button.setStyleSheet(
+                "QPushButton { background-color: rgb(92, 143, 94); "
+                "color: white; border: 1px solid rgb(66, 105, 68); "
+                "padding: 6px 26px; }"
+                "QPushButton:hover:enabled { "
+                "background-color: rgb(69, 143, 71); }"
+                "QPushButton:pressed { "
+                "background-color: rgb(34, 58, 36); }"
+                "QPushButton:disabled { background-color: rgb(62, 62, 62); "
+                "color: rgb(170, 170, 170); border-color: rgb(78, 78, 78); }"
+            )
+            self.completed_button.clicked.connect(self.close)
+            button_row.addWidget(self.completed_button)
+            button_row.addStretch(1)
+            layout.addLayout(button_row)
+            self.terminal = None
             self.parent_pid = None
             self.timer = QtCore.QTimer(self)
             self.timer.setInterval(1000)
             self.timer.timeout.connect(self.refresh)
             self.timer.start()
             self.refresh()
+
+        def _add_section(self, layout, title, settings, separator):
+            title_label = QtWidgets.QLabel(title)
+            title_label.setWordWrap(True)
+            title_label.setStyleSheet("font-weight: bold; font-size: 16px;")
+            layout.addWidget(title_label)
+
+            detail_label = QtWidgets.QLabel(settings)
+            detail_label.setWordWrap(True)
+            layout.addWidget(detail_label)
+
+            progress_bar = QtWidgets.QProgressBar()
+            progress_bar.setRange(0, 100)
+            progress_bar.setValue(0)
+            progress_bar.setFormat("Estimated 0%")
+            progress_bar.setMinimumHeight(36)
+            layout.addWidget(progress_bar)
+
+            time_label = None
+            if title != "CONVERT TO GEOMETRY":
+                time_label = QtWidgets.QLabel()
+                time_label.setWordWrap(True)
+                layout.addWidget(time_label)
+
+            if separator:
+                layout.addWidget(self._separator())
+
+            return {
+                "progress": progress_bar,
+                "time": time_label,
+            }
+
+        def _separator(self):
+            line = QtWidgets.QFrame()
+            line.setFrameShape(_enum_value(QtWidgets.QFrame, "HLine", "Shape"))
+            line.setFrameShadow(_enum_value(QtWidgets.QFrame, "Sunken", "Shadow"))
+            return line
+
+        def _update_section(self, widgets, section, now, overall_status):
+            progress_bar = widgets["progress"]
+            time_label = widgets["time"]
+            status = section.get("status", "pending")
+            started_at = section.get("started_at")
+            finished_at = section.get("finished_at")
+            elapsed = (
+                max(0, (finished_at or now) - started_at)
+                if started_at
+                else 0
+            )
+
+            if status == "complete":
+                progress_bar.setValue(100)
+                progress_bar.setFormat(
+                    "Completed in {}".format(_format_duration(elapsed))
+                )
+            elif status == "failed":
+                progress_bar.setValue(0)
+                progress_bar.setFormat("Failed")
+            elif status == "canceled":
+                progress_bar.setValue(0)
+                progress_bar.setFormat("Canceled")
+            elif status == "skipped":
+                progress_bar.setValue(0)
+                progress_bar.setFormat("Skipped")
+            elif status == "running":
+                estimate = section.get("estimated_seconds")
+                if estimate:
+                    remaining = estimate - elapsed
+                    progress_bar.setValue(
+                        min(95, int(95 * elapsed / estimate))
+                    )
+                else:
+                    remaining = None
+                    progress_bar.setValue(0)
+                if time_label is None:
+                    progress_bar.setFormat("Estimated %p%" if estimate else "Estimated 0%")
+                else:
+                    progress_bar.setFormat(
+                        "Elapsed Time: {}".format(_format_duration(elapsed))
+                    )
+            else:
+                estimate = section.get("estimated_seconds")
+                remaining = estimate
+                progress_bar.setValue(0)
+                progress_bar.setFormat("Estimated 0%")
+
+            if time_label is None:
+                return
+            start_time = (
+                datetime.fromtimestamp(started_at).strftime("%I:%M %p").lstrip("0")
+                if started_at
+                else "--"
+            )
+            if status == "complete":
+                remaining_text = "Complete"
+            elif status == "canceled" or overall_status == "canceled":
+                remaining_text = "Canceled"
+            elif status == "failed" or overall_status == "failed":
+                remaining_text = "Failed"
+            elif status == "skipped":
+                remaining_text = "Skipped"
+            elif remaining is None:
+                remaining_text = "Waiting to start"
+            elif remaining > 0:
+                remaining_text = _format_duration(remaining)
+            else:
+                remaining_text = "Estimate exceeded by {}".format(
+                    _format_duration(-remaining)
+                )
+
+            time_label.setText(
+                "Start Time: {}\nApprox. Time Remaining: {}".format(
+                    start_time,
+                    remaining_text,
+                )
+            )
+
+        def _update_overall_time(self, state, now):
+            started_at = state.get("started_at", now)
+            finished_at = state.get("finished_at")
+            elapsed = max(0, (finished_at or now) - started_at)
+            start_time = datetime.fromtimestamp(started_at).strftime(
+                "%I:%M %p"
+            ).lstrip("0")
+            self.overall_time_label.setText(
+                "Start Time: {}\nElapsed Time: {}".format(
+                    start_time,
+                    _format_duration(elapsed),
+                )
+            )
+
+        def _request_cancel(self):
+            if self.terminal is not None:
+                return
+            try:
+                with open(state_path + ".cancel", "w", encoding="utf-8") as cancel_file:
+                    cancel_file.write("cancel")
+            except OSError:
+                self.note_label.setText("Could not send the cancel request.")
+                return
+            self.note_label.setText(
+                "Cancel requested. Maya will stop after its active operation."
+            )
+
+        def keyPressEvent(self, event):
+            escape_key = _enum_value(QtCore.Qt, "Key_Escape", "Key")
+            if event.key() == escape_key:
+                self._request_cancel()
+                event.accept()
+                return
+            super(ProgressWindow, self).keyPressEvent(event)
 
         def refresh(self):
             try:
@@ -419,105 +717,52 @@ def _monitor_main(state_path, ready_path):
             now = time.time()
             status = state.get("status")
             self.parent_pid = state.get("parent_pid")
-            self.phase_label.setText(state.get("phase_label", "Preparing..."))
-            self.settings_label.setText(state.get("settings", ""))
-            started_at = state.get("started_at", now)
-            elapsed_at = (
-                state.get("finished_at", now)
-                if status in ("complete", "failed")
-                else now
+            self._update_overall_time(state, now)
+            self._update_section(
+                self.conversion_widgets,
+                state.get("conversion", {}),
+                now,
+                status,
             )
-            self.elapsed_label.setText(
-                "Elapsed: {}".format(_format_duration(elapsed_at - started_at))
-            )
+            for stage in state.get("stages", []):
+                widgets = self.stage_widgets.get(stage.get("key"))
+                if widgets:
+                    self._update_section(widgets, stage, now, status)
 
-            if status in ("complete", "failed"):
-                if not self.terminal:
-                    self.terminal = True
-                    success = status == "complete"
-                    self.progress_bar.setValue(100 if success else 0)
-                    self.progress_bar.setFormat(
-                        "Complete" if success else "Failed"
-                    )
-                    if success:
-                        bake_seconds = state.get("bake_seconds")
-                        render_seconds = state.get("render_seconds")
-                        actual_times = []
-                        if bake_seconds is not None:
-                            actual_times.append(
-                                "Bake: {}".format(_format_duration(bake_seconds))
-                            )
-                        if render_seconds is not None:
-                            actual_times.append(
-                                "Arnold: {}".format(
-                                    _format_duration(render_seconds)
-                                )
-                            )
-                        if actual_times:
-                            self.estimate_label.setText(
-                                "Actual times - {}".format(
-                                    "; ".join(actual_times)
-                                )
-                            )
-                        self.note_label.setText(
-                            "Render complete. Close this window when done."
-                        )
-                    else:
-                        self.note_label.setText(
-                            "Render failed. Close this window when done."
-                        )
+            if status == "complete":
+                self.note_label.setText(
+                    "Render complete. Close this window when done."
+                )
+            elif status == "failed":
+                self.note_label.setText(
+                    "Render failed. Close this window when done."
+                )
+            elif status == "canceled":
+                self.note_label.setText(
+                    "Render canceled. Close this window when done."
+                )
+            else:
+                if not os.path.isfile(state_path + ".cancel"):
+                    self.note_label.setText("Countdowns are approximate.")
+
+            if status in ("complete", "failed", "canceled"):
+                if self.terminal != status:
+                    self.terminal = status
+                    self.completed_button.setEnabled(True)
                 if self.parent_pid and not _parent_process_exists(
                     self.parent_pid
                 ):
                     self.close()
                 return
-
-            phase = state.get("phase")
-            estimate = state.get("estimated_seconds")
-            phase_started_at = state.get("phase_started_at")
-            if (
-                phase in ("bake", "arnold_render")
-                and phase_started_at
-                and estimate
-            ):
-                self.progress_bar.setFormat("Estimated %p%")
-                phase_elapsed = max(0, now - phase_started_at)
-                remaining = estimate - phase_elapsed
-                if remaining > 0:
-                    self.estimate_label.setText(
-                        "Approx. stage time remaining: {} "
-                        "(initial estimate: {})".format(
-                            _format_duration(remaining),
-                            _format_duration(estimate),
-                        )
-                    )
-                else:
-                    self.estimate_label.setText(
-                        "Estimate exceeded by {}; render is still running.".format(
-                            _format_duration(-remaining)
-                        )
-                    )
-                self.progress_bar.setValue(
-                    min(95, int(95 * phase_elapsed / estimate))
-                )
-                confidence = state.get("estimate_confidence")
-                if confidence:
-                    self.note_label.setText(
-                        "{}. Countdown is approximate.".format(confidence)
-                    )
-            else:
-                self.estimate_label.setText(
-                    "A stage countdown starts when rendering begins."
-                )
-                self.progress_bar.setValue(0)
-                self.progress_bar.setFormat("Preparing")
-
             if self.parent_pid and not _parent_process_exists(self.parent_pid):
                 self.close()
 
         def closeEvent(self, event):
-            self.timer.stop()
-            event.accept()
+            if self.terminal is None:
+                event.ignore()
+            else:
+                self.timer.stop()
+                event.accept()
 
     application = QtWidgets.QApplication.instance()
     if application is None:
