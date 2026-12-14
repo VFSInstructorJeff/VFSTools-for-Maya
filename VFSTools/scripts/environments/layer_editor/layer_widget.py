@@ -314,7 +314,8 @@ class LayerWidget(QWidget):
         self.bake_test_checkbox = QCheckBox("Bake Test")
         self.bake_test_checkbox.setToolTip(
             "Bake Test (Baked only): on Export, the _low meshes get an automatic UV unwrap and layout,\n"
-            "and are exported ONLY to the Baking export path (nothing is sent to the Engine path)."
+            "and are exported ONLY to the Baking export path (nothing is sent to the Engine path).\n"
+            "Respects the HL / H / L button. WARNING: overrides the UVs of the low mesh."
         )
         self.bake_test_checkbox.setVisible(False)
 
@@ -488,6 +489,20 @@ class LayerWidget(QWidget):
         return self.rgbm_checkbox.isChecked() and not self.data.rgbm_applied and not self.data.baked
 
     def on_bake_test_toggled(self, checked):
+        if checked:
+            answer = QMessageBox.warning(
+                self,
+                "Enable Bake Test",
+                "Bake Test will OVERRIDE the UVs on the low mesh when exporting "
+                "(automatic unwrap + layout).\n\nAre you sure you want to turn it on?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No
+            )
+            if answer != QMessageBox.Yes:
+                self.bake_test_checkbox.blockSignals(True)
+                self.bake_test_checkbox.setChecked(False)
+                self.bake_test_checkbox.blockSignals(False)
+                return
         self.data.bake_test = checked
         self.setting_changed.emit(self.data.uuid, "bake_test", checked)
 
@@ -562,13 +577,15 @@ class LayerWidget(QWidget):
         return bool(name) and cmds.objExists(name) and bool(self._layer_members())
 
     def toggle_bake_mode(self):
-        """The BKD / TLD tab was clicked. Only asks for confirmation if the layer already has objects in it."""
-        if self._has_layer_content():
+        """The BKD / TLD tab was clicked. Only asks for confirmation if the layer already has objects (shapes) in it.
+        A layer with only empty groups switches without asking."""
+        object_count = self._object_count() if self._has_layer_content() else 0
+        if object_count:
             current, target = ("Baked (BKD)", "Tiled (TLD)") if self.data.baked else ("Tiled (TLD)", "Baked (BKD)")
             answer = QMessageBox.question(
                 self,
                 "Switch Workflow",
-                f"Layer '{self.data.display_name}' already has objects in it.\n\n"
+                f"Layer '{self.data.display_name}' already has {object_count} object(s) in it.\n\n"
                 f"Switch this layer from {current} to {target}?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No
@@ -654,6 +671,19 @@ class LayerWidget(QWidget):
     @staticmethod
     def _descendant_transforms(node):
         return cmds.listRelatives(node, allDescendents=True, fullPath=True, type="transform") or []
+
+    def _object_count(self):
+        """Objects in the layer as the user sees them: just the shapes. A shape member counts as itself,
+        a transform counts the shapes of itself and everything below it. Groups are never counted (an empty
+        organizing group adds nothing), and intermediate (history) shapes are ignored."""
+        shapes = set()
+        for member in self._layer_members():
+            if cmds.objectType(member, isAType="transform"):
+                found = cmds.listRelatives(member, allDescendents=True, shapes=True, fullPath=True, noIntermediate=True) or []
+                shapes.update(found)
+            elif not cmds.getAttr(f"{member}.intermediateObject"):
+                shapes.update(cmds.ls(member, long=True))
+        return len(shapes)
 
     def _layer_members(self):
         return cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
@@ -966,10 +996,11 @@ class LayerWidget(QWidget):
         if not members:
             QMessageBox.warning(self, "Empty Layer", "Layer is already empty.")
             return
+        count = self._object_count()
         confirm = QMessageBox.question(
             self,
             "Empty Layer",
-            f"Remove all {len(members)} object(s) from {self.data.display_name}?",
+            f"Remove all {count} object(s) from {self.data.display_name}?",
             QMessageBox.Yes | QMessageBox.No
         )
         if confirm == QMessageBox.Yes:
@@ -1342,6 +1373,13 @@ class LayerWidget(QWidget):
 
     # ------------ EXPORT ------------
 
+    @staticmethod
+    def _fbx_export(path):
+        """Every FBX export goes through here: Smoothing Groups and Smooth Mesh are ALWAYS on."""
+        mel.eval("FBXExportSmoothingGroups -v true;")
+        mel.eval("FBXExportSmoothMesh -v true;")
+        cmds.file(path, force=True, options="v=0;smoothingGroups=1;smoothMesh=1", type="FBX export", exportSelected=True)
+
     def export_layer(self):
         """The Export button on this row: problems are shown in dialogs."""
         self._export(report=None)
@@ -1362,11 +1400,23 @@ class LayerWidget(QWidget):
             return [(name, list(members), self.data.export_path, True)], []
 
         if self.data.bake_test:
-            # Bake Test: only the LOW, without UCX, only to the Baking folder. The HL / H / L button doesn't matter here.
-            low_roots = self._find_res_roots("L", members)
-            if not low_roots:
-                return [], ["LOW"]
-            return [(f"{name}_LOW", low_roots, self.data.baking_export_path, False)], []
+            # Bake Test: only to the Baking folder, without UCX. Respects the HL / H / L button:
+            # HL -> HIGH and LOW, H -> only HIGH, L -> only LOW.
+            res = self.data.res_mode
+            jobs, missing = [], []
+            if res in ("HL", "H"):
+                high_roots = self._find_res_roots("H", members)
+                if high_roots:
+                    jobs.append((f"{name}_HIGH", high_roots, self.data.baking_export_path, False))
+                else:
+                    missing.append("HIGH")
+            if res in ("HL", "L"):
+                low_roots = self._find_res_roots("L", members)
+                if low_roots:
+                    jobs.append((f"{name}_LOW", low_roots, self.data.baking_export_path, False))
+                else:
+                    missing.append("LOW")
+            return jobs, missing
 
         res = self.data.res_mode
         low_roots = self._find_res_roots("L", members) if res in ("HL", "L") else []
@@ -1478,7 +1528,7 @@ class LayerWidget(QWidget):
         The deleted history is permanent (not undone after the export). Transforms are NOT frozen: offsets stay.
         Returns None if all went well, otherwise the message to abort the export with."""
         if not force and self.data.res_mode not in ("HL", "L"):
-            return None     # Only the HIGH is exported: no LOW to prepare (force: Bake Test, which always exports the LOW)
+            return None     # Only the HIGH is exported: no LOW to prepare 
         meshes = self._low_meshes(members)
         if not meshes:
             return None
@@ -1621,9 +1671,8 @@ class LayerWidget(QWidget):
         bake_chunk_open = False
         try:
             # The All / Geo / UCX button only hides shapes in the viewport: everything is shown while exporting
-            # (Bake Test exports the LOW, so it must be visible even if the layer is on High only)
-            if self.data.ucx_mode != "ALL" or (bake_test and self.data.res_mode == "H"):
-                self._apply_res_visibility("L" if bake_test else self.data.res_mode, "ALL")
+            if self.data.ucx_mode != "ALL":
+                self._apply_res_visibility(self.data.res_mode, "ALL")
                 ucx_view_reset = True
 
             if run_rgbm:
@@ -1692,7 +1741,7 @@ class LayerWidget(QWidget):
                     rgbm_export_path = f"{rgbm_folder}/{self.data.display_name}_RGBm.fbx"
                     try:
                         cmds.select(rgbm_export_members)
-                        cmds.file(rgbm_export_path, force=True, options="v=0;smoothingGroups=1", type="FBX export", exportSelected=True)
+                        self._fbx_export(rgbm_export_path)
                     finally:
                         # Reattach UCX meshes back to their original parents, regardless of export success
                         for new_path, (original_parent, original_short_name) in detached_ucx.items():
@@ -1731,10 +1780,11 @@ class LayerWidget(QWidget):
                     # Unwrap + layout + prepare are one undo step, so Ctrl+Z brings back the original UVs
                     cmds.undoInfo(openChunk=True, chunkName="VFSBakeTest")
                     bake_chunk_open = True
-                    unwrap_error = self._unwrap_low_meshes(members)
-                    if unwrap_error:
-                        return self._fail("Export Aborted", unwrap_error)
-                prepare_error = self._prepare_low_meshes(members, force=bake_test)
+                    if self.data.res_mode in ("HL", "L"):     # H: only the HIGH is exported, the LOW is not touched
+                        unwrap_error = self._unwrap_low_meshes(members)
+                        if unwrap_error:
+                            return self._fail("Export Aborted", unwrap_error)
+                prepare_error = self._prepare_low_meshes(members)
                 if prepare_error:
                     return self._fail("Export Aborted", prepare_error)
 
@@ -1748,7 +1798,7 @@ class LayerWidget(QWidget):
                         detached_ucx = self._detach_ucx(nodes)
                     cmds.select(nodes)
                     export_path = f"{folder}/{export_name}.fbx"
-                    cmds.file(export_path, force=True, options="v=0;smoothingGroups=1", type="FBX export", exportSelected=True)
+                    self._fbx_export(export_path)
                 finally:
                     self._reattach_ucx(detached_ucx)    # Back where they were, whether the export worked or not
                 exported_names.append(export_name)
@@ -1756,7 +1806,7 @@ class LayerWidget(QWidget):
 
             if self._report is None:    # Batch exports show one summary at the end instead
                 if bake_test:
-                    cmds.inViewMessage(amg=f"Bake Test: {exported_names[0]} FBX file exported to the Baking folder <hl>successfully</hl>.", pos='topCenter', fade=True)
+                    cmds.inViewMessage(amg=f"Bake Test: {' and '.join(exported_names)} FBX file(s) exported to the Baking folder <hl>successfully</hl>.", pos='topCenter', fade=True)
                 elif rgbm_ran:
                     cmds.inViewMessage(amg="RGBm and Regular FBX files exported <hl>successfully</hl>.", pos='topCenter', fade=True)
                 elif len(exported_names) == 1:

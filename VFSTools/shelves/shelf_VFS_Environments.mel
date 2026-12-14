@@ -14,7 +14,7 @@ global proc shelf_VFS_Environments () {
         -manage 1
         -visible 1
         -preventOverride 0
-        -annotation "VFSLogo" 
+        -annotation "VFSLogo: click to reload the vfs_environments.py plug-in" 
         -enableBackground 0
         -backgroundColor 0 0 0 
         -highlightColor 0.321569 0.521569 0.65098 
@@ -33,8 +33,8 @@ global proc shelf_VFS_Environments () {
         -style "iconOnly" 
         -marginWidth 0
         -marginHeight 1
-        -command "print(\"User defined macro\");" 
-        -sourceType "mel" 
+        -command "from core import plugin_reload\nplugin_reload.reload_plugin(\"vfs_environments.py\")" 
+        -sourceType "python" 
         -commandRepeatable 1
         -flat 1
     ;
