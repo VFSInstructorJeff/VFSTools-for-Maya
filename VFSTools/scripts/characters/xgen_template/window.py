@@ -173,15 +173,22 @@ def _install_render_group_hover_effects():
     QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
 
     class HoverFilter(QtCore.QObject):
-        def __init__(self, widget, hover_style):
+        def __init__(self, widget, hover_style, toggle_with_tooltips=False):
             super(HoverFilter, self).__init__(widget)
             self.widget = widget
             self.normal_style = widget.styleSheet()
             self.hover_style = hover_style
+            self.toggle_with_tooltips = toggle_with_tooltips
 
         def eventFilter(self, watched, event):
             if event.type() == QtCore.QEvent.Enter:
-                self.widget.setStyleSheet(self.hover_style)
+                enabled = (
+                    not self.toggle_with_tooltips
+                    or read_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, True)
+                )
+                self.widget.setStyleSheet(
+                    self.hover_style if enabled else self.normal_style
+                )
                 self.widget.update()
             elif event.type() == QtCore.QEvent.Leave:
                 self.widget.setStyleSheet(self.normal_style)
@@ -211,7 +218,92 @@ def _install_render_group_hover_effects():
             "background-color: rgb(75, 39, 84); "
             "border: 1px solid rgb(57, 21, 66); "
             "color: white; font-weight: bold;",
+            toggle_with_tooltips=True,
         )
+        effect.normal_style = "font-weight: bold;"
+        widget.setStyleSheet(effect.normal_style)
+        widget.setMouseTracking(True)
+        widget.installEventFilter(effect)
+        _ADDITIONAL_HOVER_FILTERS.append(effect)
+
+    location_widget = find_widget(BUTTON_RENDER_LOCATION)
+    if location_widget is not None:
+        class RenderLocationHoverFilter(QtCore.QObject):
+            def __init__(self, control_widget):
+                super(RenderLocationHoverFilter, self).__init__(control_widget)
+                self.control_widget = control_widget
+
+            def eventFilter(self, watched, event):
+                if event.type() == QtCore.QEvent.Enter:
+                    cmds.iconTextButton(
+                        BUTTON_RENDER_LOCATION,
+                        edit=True,
+                        backgroundColor=(66.0 / 255.0,) * 3,
+                    )
+                elif (
+                    event.type() == QtCore.QEvent.Leave
+                    and not self.control_widget.underMouse()
+                ):
+                    cmds.iconTextButton(
+                        BUTTON_RENDER_LOCATION,
+                        edit=True,
+                        backgroundColor=FIELD_COLOR,
+                    )
+                return False
+
+        location_hover_filter = RenderLocationHoverFilter(location_widget)
+        hover_targets = [location_widget]
+        hover_targets.extend(
+            location_widget.findChildren(QtWidgets.QWidget)
+        )
+        for hover_target in hover_targets:
+            hover_target.setMouseTracking(True)
+            hover_target.installEventFilter(location_hover_filter)
+        _ADDITIONAL_HOVER_FILTERS.append(location_hover_filter)
+
+
+def _install_render_group_tooltips():
+    """Move rows 2 and 3 help onto their number labels like row 1."""
+    qt = load_qt()
+    QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
+
+    class SectionTooltipFilter(QtCore.QObject):
+        def __init__(self, widget, tooltip_html):
+            super(SectionTooltipFilter, self).__init__(widget)
+            self.widget = widget
+            self.tooltip_html = tooltip_html
+
+        def eventFilter(self, watched, event):
+            if event.type() == QtCore.QEvent.Enter:
+                if read_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, True):
+                    position = self.widget.mapToGlobal(
+                        QtCore.QPoint(0, self.widget.height())
+                    )
+                    QtWidgets.QToolTip.showText(
+                        position,
+                        self.tooltip_html,
+                        self.widget,
+                        QtCore.QRect(),
+                        2147483647,
+                    )
+            elif event.type() == QtCore.QEvent.Leave:
+                QtWidgets.QToolTip.hideText()
+            return False
+
+    for label_name, menu_name in (
+        (STEP_LOW_GROUP, MENU_LOW_GROUP),
+        (STEP_CURVES_GROUP, MENU_CURVES_GROUP),
+    ):
+        tooltip_html = cmds.optionMenu(menu_name, query=True, annotation=True)
+        if not tooltip_html:
+            continue
+        cmds.text(label_name, edit=True, annotation=tooltip_html)
+        cmds.optionMenu(menu_name, edit=True, annotation="")
+        widget = find_widget(label_name, QtWidgets.QLabel)
+        if widget is None:
+            continue
+        widget.setToolTip("")
+        effect = SectionTooltipFilter(widget, tooltip_html)
         widget.setMouseTracking(True)
         widget.installEventFilter(effect)
         _ADDITIONAL_HOVER_FILTERS.append(effect)
@@ -2473,7 +2565,7 @@ def build_ui():
     )
     cmds.text(
         FOOTER_VERSION,
-        label="V1.01",
+        label="V1.02",
         align="right",
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,
@@ -2490,6 +2582,7 @@ def build_ui():
     )
     _footer_spacer()
     install_fast_tooltips()
+    _install_render_group_tooltips()
     set_footer_text_color()
     cmds.setParent("..")
 
@@ -2501,6 +2594,13 @@ def _toggle_tooltips_from_window(*_):
     new_state = not read_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, True)
     write_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, new_state)
     apply_tooltips_enabled(new_state)
+    for hover_filter in _ADDITIONAL_HOVER_FILTERS:
+        if not getattr(hover_filter, "toggle_with_tooltips", False):
+            continue
+        hovered = new_state and hover_filter.widget.underMouse()
+        hover_filter.widget.setStyleSheet(
+            hover_filter.hover_style if hovered else hover_filter.normal_style
+        )
     show_completion_message("Tooltips: {}.".format("ON" if new_state else "OFF"))
 
 
