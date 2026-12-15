@@ -24,9 +24,6 @@ BLUE=(.2,.2,.3)
 DARK_BLUE=(.1,.1,.2)
 
 class uv_tool_window(object):
-    def __init__(self):
-        print('uv_tool_created')
-
     def create_ui(self,*args):
         """Creates the window"""
 
@@ -41,7 +38,7 @@ class uv_tool_window(object):
         cmds.shelfButton(command=uv_tools_core.combine, image="polyUnite.png",
                          annotation="Combine the selected polygon objects into one single object")
         cmds.shelfButton(command=uv_tools_core.separate, image="polySeparate.png",
-                         annotation="Combine the selected polygon objects into one single object")
+                         annotation="Separate the selected polygon object into its pieces")
         cmds.shelfButton(command=uv_tools_core.stack_shells, image="polyStackShell.png",
                          annotation="Stack selected UV shells on top of each other")
         cmds.shelfButton(command=uv_tools_core.randomize_shells, image="polyRandomizeShell.png",
@@ -132,7 +129,7 @@ class uv_tool_window(object):
         cmds.loadPlugin("Unfold3D.mll")
         if not cmds.workspaceControl(UV_TOOLOS_WINDOW_NAME, exists=True):
             cmds.workspaceControl(UV_TOOLOS_WINDOW_NAME, label='UV tools', width=291, height=255, retain=False,
-                                  floating=True, uiScript='uv_tool_window().create_ui()')
+                                  floating=True, uiScript='from environments.uv import ui\nui.uv_tool_window().create_ui()')
         cmds.workspaceControl(UV_TOOLOS_WINDOW_NAME, edit=True, restore=True)
         cmds.workspaceControl(UV_TOOLOS_WINDOW_NAME, edit=True, visible=True)
 

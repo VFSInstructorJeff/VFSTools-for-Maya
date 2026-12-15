@@ -1,5 +1,6 @@
 from maya import cmds
 import maya.mel as mm
+from core import mesh
 from environments.uv import ui as uv_tools_ui
 
 def center_pivot(*args):
@@ -14,51 +15,10 @@ def stack_shells(*args):
     mm.eval("texStackShells {};")
 
 def combine(*args):
-    selected_items = cmds.ls(selection=True)
-    parent=cmds.listRelatives(selected_items[0],parent=True)
-    extensionless_names = []
-    if '_' in selected_items[0]:
-        substrings=selected_items[0].split('_')
-        last_substring=substrings[-1]
-        for item in selected_items:
-            result='_'.join(item.split('_')[:-1])
-            extensionless_names.append(result)
-        extensionless_names.append(last_substring)
-        selected_items=extensionless_names
-    combination_name="_".join(selected_items)
-    cmds.polyUnite(name=combination_name)
-    if parent:
-        cmds.parent(combination_name,parent,relative=True)
-    cmds.select(combination_name, replace=True)
-    center_pivot()
-    delete_history()
-    freeze_transformations()
+    mesh.combine()
 
 def separate(*args):
-    selected_items = cmds.ls(selection=True)
-    for item in selected_items:
-        combination_name=item
-        separated_names=combination_name.split("_")
-        separated_nodes=cmds.polySeparate(n=combination_name)
-        separated_nodes=separated_nodes[:-1]
-        for index, node in enumerate(separated_nodes):
-            if len(separated_nodes) < len(separated_names):
-                extension=separated_names[-1]
-                extension='_'+extension
-                separated_names[index]+=extension
-            cmds.rename(node,separated_names[index])
-            parent_group=cmds.listRelatives(separated_names[index], parent=True)
-            parent=cmds.listRelatives(parent_group, parent=True)
-            if parent:
-                cmds.parent(separated_names[index],parent,relative=True)
-            else:
-                cmds.parent(separated_names[index], world=True)
-        if len(separated_nodes) < len(separated_names):
-            separated_names=separated_names[:-1]
-        cmds.select(separated_names,replace=True)
-        center_pivot()
-        delete_history()
-        freeze_transformations()
+    mesh.separate()
 
 def randomize_shells(*args):
     mm.eval("texRandomizeShells 1 1 1 0 0 1 0 0 1;")
@@ -86,8 +46,9 @@ def get_objects(selected_items):
         cmds.warning('The selection is empty')
     objects = []
     for item in selected_items:
-        if objects.append(item.split('.')[0]) not in objects:
-            objects.append(item.split('.')[0])
+        name = item.split('.')[0]
+        if name not in objects:
+            objects.append(name)
     return objects
 
 def clean_selection(objects,new_selection):
@@ -126,13 +87,15 @@ def auto_unwrap(*args):
     if not selected_items:
         if cmds.selectMode(query=True, component=True):
             cmds.selectMode(object=True)
-            object = cmds.ls(selection=True)
+            objects = selected_items = cmds.ls(selection=True)
+        if not objects:
+            return
 
-            # Populate all object faces
-            for item in object:
-                face_index = cmds.polyEvaluate(item, face=True) - 1
-                faces = '{}.f[0:{}]'.format(item, face_index)
-                cmds.polyAutoProjection(faces)
+        # Populate all object faces
+        for item in objects:
+            face_index = cmds.polyEvaluate(item, face=True) - 1
+            faces = '{}.f[0:{}]'.format(item, face_index)
+            cmds.polyAutoProjection(faces)
 
     #Prevent user from selecting a vertex or edge
     elif '.v' in selected_items[0]:
@@ -190,6 +153,8 @@ def camera_based(*args):
 
     faces=[]
     objects = get_objects(selected_items)
+    if not objects:
+        return
 
     #Populate faces
     for item in objects:
@@ -259,6 +224,9 @@ def set_tileable_size(density,map_size):
 
     """
     selected_items = cmds.ls(selection=True)
+    if not selected_items:
+        cmds.warning('select objects, faces or UVs')
+        return
 
     # Prevent user from selecting a vertex or edge
     if '.v' in selected_items[0]:
@@ -281,8 +249,6 @@ def set_tileable_size(density,map_size):
         new_selection=cmds.polyListComponentConversion(selected_items,fromFace=True,toUV=True)
         clean_selection(objects,new_selection)
         selected_items = cmds.ls(selection=True)
-
-    print(selected_items)
 
     #Populate map list and edge directory
     if '.map' not in selected_items[0]:

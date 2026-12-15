@@ -1,7 +1,6 @@
 from characters.baking import core as baking_tools_core
 from maya import cmds
 import maya.mel as mm
-import json
 import pickle
 import os
 
@@ -19,6 +18,12 @@ EXTRA_PATH_TEXT_BOX_NAME_6='extra_path_text_box_6'
 EXTRA_PATH_TEXT_BOX_NAME_7='extra_path_text_box_7'
 EXTRA_PATH_TEXT_BOX_NAME_8='extra_path_text_box_8'
 DOCK_CONTROL_NAME='bake_tester_dock_control'
+
+#Every path text box that gets saved and restored
+PATH_TEXT_BOX_NAMES=(HIGH_POLY_PATH_TEXT_BOX_NAME, LOW_POLY_PATH_TEXT_BOX_NAME,
+                     EXTRA_PATH_TEXT_BOX_NAME_1, EXTRA_PATH_TEXT_BOX_NAME_2, EXTRA_PATH_TEXT_BOX_NAME_3,
+                     EXTRA_PATH_TEXT_BOX_NAME_4, EXTRA_PATH_TEXT_BOX_NAME_5, EXTRA_PATH_TEXT_BOX_NAME_6,
+                     EXTRA_PATH_TEXT_BOX_NAME_7, EXTRA_PATH_TEXT_BOX_NAME_8)
 
 #Save preferances settings
 DIRECTORY_HISTORY_NAME='directory_history'
@@ -241,12 +246,15 @@ def browse(textbox):
         textbox: for writing the user input when he browses
     """
     path = cmds.fileDialog2(fileFilter="*.fbx", dialogStyle=2)
-    cmds.textField(textbox, edit=True, text=path[0])
+    if path:     # None when the user cancels
+        cmds.textField(textbox, edit=True, text=path[0])
 
 #Export buttons
 def low_exportFBX(*args):
     """Checks if auto unwrap is necessary and exports the selection to the low poly path"""
     selected_items = cmds.ls(sl=True)
+    if not can_export(LOW_POLY_PATH_TEXT_BOX_NAME):
+        return
     if cmds.checkBox(CHECK_BOX_NAME,query=True,value=True)==True:
         baking_tools_core.auto_unwrap(selected_items)
     baking_tools_core.soft_texture_borders(selected_items)
@@ -288,12 +296,25 @@ def extra_exportFBX8(*args):
     """Exports the selection to the path"""
     exportFBX(EXTRA_PATH_TEXT_BOX_NAME_8)
 
+def can_export(text_box):
+    """Warns and returns False if nothing is selected or the text box has no path"""
+    if not cmds.ls(selection=True):
+        cmds.warning('Select something to export')
+        return False
+    if not cmds.textField(text_box, query=True, text=True).strip():
+        cmds.warning('Set an export path first')
+        return False
+    return True
+
 def exportFBX(text_box):
     """
     Gets the user input path, saves it and exports the FBX
     Args:
         text_box:which text box is the one to be read
     """
+    if not can_export(text_box):
+        return
+    cmds.loadPlugin('fbxmaya', quiet=True)
     paths_dict = save_paths_to_file()
     path_to_export = paths_dict[text_box]
     cmds.file(path_to_export, force=True, options='v=0;', type='FBX export', exportSelected=True, preserveReferences=True)
@@ -312,15 +333,7 @@ def read_directories_from_text_boxes():
     Reads paths from user input
     Returns: paths dictionary read
     """
-    paths_dict={}
-    paths_dict[HIGH_POLY_PATH_TEXT_BOX_NAME] = cmds.textField(HIGH_POLY_PATH_TEXT_BOX_NAME, query=True, text=True)
-    paths_dict[LOW_POLY_PATH_TEXT_BOX_NAME] = cmds.textField(LOW_POLY_PATH_TEXT_BOX_NAME, query=True, text=True)
-    paths_dict[EXTRA_PATH_TEXT_BOX_NAME_1] = cmds.textField(EXTRA_PATH_TEXT_BOX_NAME_1, query=True, text=True)
-    paths_dict[EXTRA_PATH_TEXT_BOX_NAME_2] = cmds.textField(EXTRA_PATH_TEXT_BOX_NAME_2, query=True, text=True)
-    paths_dict[EXTRA_PATH_TEXT_BOX_NAME_3] = cmds.textField(EXTRA_PATH_TEXT_BOX_NAME_3, query=True, text=True)
-    paths_dict[EXTRA_PATH_TEXT_BOX_NAME_4] = cmds.textField(EXTRA_PATH_TEXT_BOX_NAME_4, query=True, text=True)
-    paths_dict[EXTRA_PATH_TEXT_BOX_NAME_5] = cmds.textField(EXTRA_PATH_TEXT_BOX_NAME_5, query=True, text=True)
-    paths_dict[EXTRA_PATH_TEXT_BOX_NAME_6] = cmds.textField(EXTRA_PATH_TEXT_BOX_NAME_6, query=True, text=True)
+    paths_dict={name: cmds.textField(name, query=True, text=True) for name in PATH_TEXT_BOX_NAMES}
     return paths_dict
 
 def write_directory_to_file(directory_history_name, directory_dict):
@@ -338,15 +351,7 @@ def read_directory_from_file():
     """
     file_path = r'{}\{}.{}'.format(DIRECTORY_HISTORY_ROOT_DIR,DIRECTORY_HISTORY_NAME,DIRECTORY_HISTORY_EXT)
     if not os.path.exists(file_path):
-        directory_dict={}
-        directory_dict[HIGH_POLY_PATH_TEXT_BOX_NAME]=''
-        directory_dict[LOW_POLY_PATH_TEXT_BOX_NAME]=''
-        directory_dict[EXTRA_PATH_TEXT_BOX_NAME_1]=''
-        directory_dict[EXTRA_PATH_TEXT_BOX_NAME_2]=''
-        directory_dict[EXTRA_PATH_TEXT_BOX_NAME_3]=''
-        directory_dict[EXTRA_PATH_TEXT_BOX_NAME_4]=''
-        directory_dict[EXTRA_PATH_TEXT_BOX_NAME_5]=''
-        directory_dict[EXTRA_PATH_TEXT_BOX_NAME_6]=''
+        directory_dict={name: '' for name in PATH_TEXT_BOX_NAMES}
         return directory_dict
     with open(file_path, 'rb') as f:
         directory_dict = pickle.load(f)

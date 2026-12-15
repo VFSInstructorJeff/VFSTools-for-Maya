@@ -3,11 +3,19 @@ import maya.cmds as cmds
 def fk_controller_deconstructor():
     
     controllers = cmds.ls("*_ctl", type="transform")
+    correction_groups = []
     
     for ctl in controllers:
         
-        if not cmds.objExists(ctl):
+        joint = ctl[:-len("_ctl")]
+        anim_grp = joint + "_animOffset"
+        correction_grp = joint + "_correctionOffset"
+        
+        # Leave controllers alone that weren't made by the Mixamo Autorig button
+        if not all(cmds.objExists(node) for node in (joint, anim_grp, correction_grp)):
             continue
+        
+        correction_groups.append(correction_grp)
         
         cmds.lockNode(ctl, lock=False)
         
@@ -17,13 +25,6 @@ def fk_controller_deconstructor():
         cmds.setAttr(ctl + '.scale', lock = False)
         cmds.setAttr(ctl + '.visibility', lock = False)
         
-        joint = ctl.replace("_ctl", "")
-        
-        if not cmds.objExists(joint):
-            continue
-        
-        anim_grp = joint + "_animOffset"
-        
         cmds.lockNode(anim_grp, lock=False)
         
         cmds.setAttr(anim_grp + '.translate', lock=False)
@@ -32,8 +33,6 @@ def fk_controller_deconstructor():
         cmds.setAttr(anim_grp + '.visibility', lock=False)
             
             
-        correction_grp = joint + "_correctionOffset"
-        
         cmds.lockNode(correction_grp, lock=False)
         
         cmds.setAttr(correction_grp + '.translate', lock=False)
@@ -56,23 +55,14 @@ def fk_controller_deconstructor():
             pasteKeyData = cmds.pasteKey(joint)
         
     
-    all_joints = cmds.ls(type="joint")    
-
-    root_joints = []
-
-    for jnt in all_joints:
-        parent = cmds.listRelatives(jnt, parent=True)
-
-        if not parent or cmds.nodeType(parent[0]) != "joint":
-            root_joints.append(jnt)
-
+    if not correction_groups:
+        cmds.warning("No Mixamo Autorig controllers found.")
+        return
     
-    root_joint = root_joints[0]
-    correction_root = root_joint + "_correctionOffset"
-
-    
-    cmds.delete(correction_root)
-    
+    # Deleting a group also deletes the ones nested in it
+    for correction_grp in correction_groups:
+        if cmds.objExists(correction_grp):
+            cmds.delete(correction_grp)
     
     cmds.inViewMessage(
         amg="Controllers <hl>removed</hl> and animation restored to joints.",

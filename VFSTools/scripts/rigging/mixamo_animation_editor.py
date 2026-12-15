@@ -1,9 +1,11 @@
 import maya.cmds as cmds
 
 
-if cmds.namespace(exists='mixamorig'):
-    cmds.namespace(moveNamespace=('mixamorig', ':'), force=True)
-    cmds.namespace(removeNamespace='mixamorig')
+def remove_mixamo_namespace():
+    """Strip the 'mixamorig:' prefix Mixamo adds, since the tools work with the plain joint names."""
+    if cmds.namespace(exists='mixamorig'):
+        cmds.namespace(moveNamespace=('mixamorig', ':'), force=True)
+        cmds.namespace(removeNamespace='mixamorig')
 
 DEFAULT_CONTROLLER_DATA = {
     "controllers": {
@@ -111,11 +113,13 @@ DEFAULT_CONTROLLER_DATA = {
 ####### CONTROLLER BUILDER & ANIMATION KEYFRAME COPYING ########
 
 def fk_controller_builder():
-    sel = cmds.ls(selection=True)
+    remove_mixamo_namespace()       # On every run, so a second imported character is cleaned up too
+    sel = cmds.ls(selection=True, type='joint')
     if not sel:
-        cmds.error("Select a root joint.")
+        cmds.warning("Select a root joint.")
+        return
 
-    obj_list = cmds.listRelatives(sel[0], ad=True, typ='joint')
+    obj_list = cmds.listRelatives(sel[0], ad=True, typ='joint') or []
     obj_list.append(sel[0])  
     obj_list.reverse()       
 

@@ -26,7 +26,6 @@ def import_ld_mats(*args):
     mat_count = 0
     for material in ALL_MATS:
         if cmds.objExists(material):
-            print(f"{material} already exists.")
             mat_count = mat_count + 1
 
     if mat_count == len(ALL_MATS):
