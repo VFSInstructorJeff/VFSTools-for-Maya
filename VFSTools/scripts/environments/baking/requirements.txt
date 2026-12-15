@@ -1,0 +1,9 @@
+numpy>=1.26
+moderngl>=5.10
+glcontext>=3.0
+trimesh>=4.4
+opencv-python-headless>=4.10
+Pillow>=10.0
+
+# Optional FBX input support; Maya's bridge exports OBJ by default.
+assimp-py>=1.2; python_version >= "3.12"
