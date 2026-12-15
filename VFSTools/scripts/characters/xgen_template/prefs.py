@@ -12,3 +12,13 @@ def read_option_var_string(name, default=""):
 
 def write_option_var_string(name, value):
     cmds.optionVar(stringValue=(name, value))
+
+
+def read_option_var_bool(name, default=True):
+    if not cmds.optionVar(exists=name):
+        return default
+    return bool(cmds.optionVar(query=name))
+
+
+def write_option_var_bool(name, value):
+    cmds.optionVar(intValue=(name, 1 if value else 0))

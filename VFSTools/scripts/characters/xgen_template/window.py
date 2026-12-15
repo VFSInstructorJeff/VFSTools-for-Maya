@@ -8,7 +8,9 @@ from characters.xgen_template.apply import apply_template, clean_start
 from characters.xgen_template.constants import (
     APPLY_ROW_COLOR,
     BUTTON_CLEAN_START,
+    BUTTON_CONVERT_TO_GEO,
     BUTTON_LOAD_TEMPLATE,
+    BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     CLEAN_START_BODY_BACKGROUND,
     CLEAN_START_HEADER_BACKGROUND,
@@ -20,18 +22,22 @@ from characters.xgen_template.constants import (
     FOOTER_ROW_HEIGHT,
     FOOTER_SIDE_PADDING,
     FOOTER_TEXT_HEIGHT,
+    FOOTER_TOOLTIPS_TOGGLE,
     FOOTER_VERSION,
     LEGACY_WINDOW_NAME,
     MENU_FROM_PREFIX,
     MENU_GENERATION_GROUP,
+    MENU_GEO_GROUP,
     MENU_GUIDE_GROUP,
     MENU_MATERIAL,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
+    OPTION_VAR_TOOLTIPS_ENABLED,
     ROW_NUMBER_WIDTH,
     SCROLL_LAYOUT_NAME,
+    SELECT_GROUP_LABEL,
     SELECTED_TEMPLATE_LABEL,
     SECTION_HEADER_HEIGHT,
     STEP_1,
@@ -39,6 +45,7 @@ from characters.xgen_template.constants import (
     STEP_3,
     STEP_4,
     STEP_5,
+    STEP_6,
     STEP_NUMBER_COLOR,
     WINDOW_CONTENT_WIDTH,
     WINDOW_HEIGHT,
@@ -46,16 +53,22 @@ from characters.xgen_template.constants import (
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
 )
-from characters.xgen_template.dialogs import show_completion_message, show_message
+from characters.xgen_template.dialogs import (
+    confirm_save_all_templates,
+    show_completion_message,
+    show_message,
+)
 from characters.xgen_template.menus import (
     persist_from_prefix_selection,
     persist_generation_group_selection,
+    persist_geo_group_selection,
     persist_guide_group_selection,
     persist_material_selection,
     persist_save_template_selection,
     persist_to_prefix_selection,
     refresh_from_prefix_menu,
     refresh_generation_group_menu,
+    refresh_geo_group_menu,
     refresh_guide_group_menu,
     refresh_material_menu,
     refresh_prefix_menus,
@@ -65,8 +78,13 @@ from characters.xgen_template.menus import (
     resolve_template_menu_path,
 )
 from characters.xgen_template.paths import resolve_template_path
-from characters.xgen_template.prefs import write_option_var_string
+from characters.xgen_template.prefs import (
+    read_option_var_bool,
+    write_option_var_bool,
+    write_option_var_string,
+)
 from characters.xgen_template.style import (
+    apply_tooltips_enabled,
     install_dropdown_hover_effects,
     install_fast_tooltips,
     install_step_hover_effects,
@@ -102,6 +120,43 @@ def _save_template_from_window(*_):
     except Exception as error:
         cmds.warning("[X-Gen Template Tool] Save Template failed: {}".format(error))
         show_message("Save Template Error", str(error), icon="critical")
+
+
+def _save_all_templates_from_window(*_):
+    try:
+        import xgenm as xg
+        import xgenm.xgGlobal as xgg
+        from .template_io import current_palette
+
+        palette = current_palette()
+        descriptions = sorted(xg.descriptions(palette) or [])
+        if not descriptions:
+            raise RuntimeError(
+                "No XGen descriptions found in collection '{}'.".format(palette)
+            )
+
+        if not confirm_save_all_templates(descriptions):
+            return
+
+        editor = xgg.DescriptionEditor
+        saved_count = 0
+        for description in descriptions:
+            editor.setCurrentDescription(description)
+            output_path = save_template(
+                "{}.json".format(description),
+                allow_overwrite=True,
+                confirm_overwrite=False,
+            )
+            if output_path:
+                saved_count += 1
+
+        refresh_save_template_menu()
+        show_completion_message(
+            "Saved {} Template(s) from {}.".format(saved_count, palette)
+        )
+    except Exception as error:
+        cmds.warning("[X-Gen Template Tool] Save All Templates failed: {}".format(error))
+        show_message("Save All Templates Error", str(error), icon="critical")
 
 
 def _resolve_apply_template_path():
@@ -167,6 +222,57 @@ def _clean_start_from_window(*_):
     except Exception as error:
         cmds.warning("[X-GenTools] Clean Start failed: {}".format(error))
         show_message("Clean Start Error", str(error), icon="critical")
+
+
+def _convert_to_geo_from_window(*_):
+    try:
+        import maya.mel as mel
+        import xgenm as xg
+        from .template_io import current_palette
+
+        target_group = cmds.optionMenu(MENU_GEO_GROUP, query=True, value=True)
+        if not target_group or target_group == SELECT_GROUP_LABEL:
+            raise RuntimeError("Please select a destination group for the converted geo.")
+        if not cmds.objExists(target_group):
+            raise RuntimeError(
+                "Destination group '{}' does not exist in the scene.".format(target_group)
+            )
+
+        palette = current_palette()
+        descriptions = sorted(xg.descriptions(palette) or [])
+        if not descriptions:
+            raise RuntimeError(
+                "No XGen descriptions found in collection '{}'.".format(palette)
+            )
+
+        before = set(cmds.ls(assemblies=True, long=True) or [])
+        cmd = (
+            "xgmGeoRender -pb "
+            "-convertSelected 0 "
+            "-combineMesh 0 "
+            "-useWidthRamp 0 "
+            "-insertWidthSpan 1 "
+            "-widthSpanNum 10 "
+            "-curvature 1.0 "
+            "-uvInTiles 1 "
+            "-uvLayoutType 0 "
+            "-uvTileSeparation 0.0 "
+            "-createStripJoints 0 "
+            "-createGuideJoints 0 "
+            + " ".join('"{}"'.format(desc) for desc in descriptions)
+        )
+        mel.eval(cmd)
+        after = set(cmds.ls(assemblies=True, long=True) or [])
+        created_groups = sorted(after - before)
+        if created_groups:
+            cmds.parent(created_groups, target_group)
+
+        show_completion_message(
+            "Converted {} Description(s) into {}.".format(len(descriptions), target_group)
+        )
+    except Exception as error:
+        cmds.warning("[X-Gen Template Tool] Convert to Geo failed: {}".format(error))
+        show_message("Convert to Geo Error", str(error), icon="critical")
 
 
 def workspace_ui_script():
@@ -292,7 +398,9 @@ def _action_button(
     )
 
 
-def _begin_step_row(step_control, number):
+def _begin_step_row(
+    step_control, number, row_color=APPLY_ROW_COLOR, number_color=STEP_NUMBER_COLOR
+):
     """Separator + a two-column row holding the numbered label; the caller adds the dropdown and closes the row."""
     cmds.separator(height=3, style="none")
     cmds.rowLayout(
@@ -301,18 +409,18 @@ def _begin_step_row(step_control, number):
         columnWidth2=(ROW_NUMBER_WIDTH, WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH),
         columnAttach2=("both", "both"),
         height=FIELD_ROW_HEIGHT,
-        backgroundColor=APPLY_ROW_COLOR,
+        backgroundColor=row_color,
     )
-    _step_number(step_control, number)
+    _step_number(step_control, number, number_color=number_color)
 
 
-def _step_number(step_control, number):
+def _step_number(step_control, number, number_color=STEP_NUMBER_COLOR):
     cmds.text(
         step_control,
         label=str(number),
         align="center",
         height=24,
-        backgroundColor=STEP_NUMBER_COLOR,
+        backgroundColor=number_color,
     )
 
 
@@ -355,6 +463,24 @@ def build_ui():
         _save_template_from_window,
         pressed_color=(46, 75, 48),
         hover_color=(99, 184, 102),
+    )
+
+    cmds.separator(height=3, style="none")
+    _action_button(
+        BUTTON_SAVE_ALL_TEMPLATES,
+        "SAVE ALL TEMPLATES",
+        (0.36, 0.56, 0.37),
+        _tooltip(
+            225,
+            "<b><i>Saves</i></b> or "
+            "<b><i>Overwrites</i></b> <b><i>.json File</i></b> "
+            "<b><i>Templates</i></b><br>"
+            "for all <b><i>Descriptions</i></b> in the current <b><i>Collection</i></b>.",
+            "Saved into " "<b><i>/xgen/template</i></b> folder.",
+        ),
+        _save_all_templates_from_window,
+        pressed_color=(34, 58, 36),
+        hover_color=(69, 143, 71),
     )
 
     # Row 1: Selected Template Dropdown
@@ -447,8 +573,6 @@ def build_ui():
     )
     cmds.setParent("..")
     refresh_material_menu()
-    install_dropdown_hover_effects()
-    install_step_hover_effects()
     cmds.scriptJob(
         event=("SceneOpened", refresh_scene_dropdowns),
         parent=WORKSPACE_CONTROL_NAME,
@@ -501,19 +625,60 @@ def build_ui():
         hover_color=(214, 183, 57),
     )
 
+    # Karoly-style divider + Geo Destination Group (#1) & Convert to Geo
+    cmds.separator(height=4, style="none")
+    cmds.separator(style="single", height=5)
+    _begin_step_row(
+        STEP_6,
+        1,
+        row_color=(0.31, 0.19, 0.40),
+        number_color=(0.69, 0.42, 0.88),
+    )
+    _dropdown(
+        MENU_GEO_GROUP,
+        persist_geo_group_selection,
+        refresh_geo_group_menu,
+        _tooltip(
+            235,
+            "<b><i>Select</i></b> the Outliner <b><i>Group</i></b> where<br>"
+            "converted <b><i>Description Geometry</i></b> will be placed.",
+        ),
+    )
+    cmds.setParent("..")
+    refresh_geo_group_menu()
+    install_dropdown_hover_effects()
+    install_step_hover_effects()
+
+    cmds.separator(height=3, style="none")
+    _action_button(
+        BUTTON_CONVERT_TO_GEO,
+        "CONVERT TO GEO",
+        (0.69, 0.42, 0.88),
+        _tooltip(
+            245,
+            "<b><i>Converts All Descriptions</i></b> in the current<br>"
+            "<b><i>Collection</i></b> to <b><i>Polygons</i></b> and places them<br>"
+            "inside the selected <b><i>Destination Group</i></b>.",
+        ),
+        _convert_to_geo_from_window,
+        pressed_color=(76, 42, 104),
+        hover_color=(158, 86, 224),
+    )
+
     # Footer
     cmds.separator(height=2, style="none")
     cmds.rowLayout(
-        numberOfColumns=5,
+        numberOfColumns=6,
         adjustableColumn=3,
-        columnWidth5=(
+        columnWidth6=(
             FOOTER_SIDE_PADDING,
             18,
-            WINDOW_CONTENT_WIDTH - 55 - 18 - FOOTER_SIDE_PADDING * 2,
-            55,
+            WINDOW_CONTENT_WIDTH - 45 - 18 - 18 - FOOTER_SIDE_PADDING * 2,
+            45,
+            18,
             FOOTER_SIDE_PADDING,
         ),
-        columnAttach5=("both", "both", "both", "both", "both"),
+        columnAttach6=("both", "both", "both", "both", "both", "both"),
         height=FOOTER_ROW_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,
     )
@@ -541,6 +706,16 @@ def build_ui():
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,
     )
+    cmds.iconTextButton(
+        FOOTER_TOOLTIPS_TOGGLE,
+        style="iconOnly",
+        image="aic_warning.png",
+        width=18,
+        height=FOOTER_TEXT_HEIGHT,
+        backgroundColor=CLEAN_START_BODY_BACKGROUND,
+        annotation=_tooltip(195, "Toggles <b><i>ON/OFF</i></b> All <b><i>Tool Tips</i></b>."),
+        command=_toggle_tooltips_from_window,
+    )
     _footer_spacer()
     install_fast_tooltips()
     set_footer_text_color()
@@ -548,6 +723,13 @@ def build_ui():
 
     cmds.setParent("..")
     set_workspace_control_fixed_width()
+
+
+def _toggle_tooltips_from_window(*_):
+    new_state = not read_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, True)
+    write_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, new_state)
+    apply_tooltips_enabled(new_state)
+    show_completion_message("Tooltips: {}.".format("ON" if new_state else "OFF"))
 
 
 def _footer_spacer():

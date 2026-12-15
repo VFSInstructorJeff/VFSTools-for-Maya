@@ -4,27 +4,34 @@ import maya.cmds as cmds
 
 from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
+    BUTTON_CONVERT_TO_GEO,
     BUTTON_LOAD_TEMPLATE,
+    BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     DROPDOWN_MENUS,
     FOOTER_AUTHOR,
     FOOTER_HELP,
+    FOOTER_TOOLTIPS_TOGGLE,
     FOOTER_VERSION,
     MENU_FROM_PREFIX,
     MENU_GENERATION_GROUP,
+    MENU_GEO_GROUP,
     MENU_GUIDE_GROUP,
     MENU_MATERIAL,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
+    OPTION_VAR_TOOLTIPS_ENABLED,
     STEP_1,
     STEP_2,
     STEP_3,
     STEP_4,
     STEP_5,
+    STEP_6,
     STEP_LABELS,
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
 )
+from characters.xgen_template.prefs import read_option_var_bool
 from characters.xgen_template.qt import find_widget, load_qt
 
 # Qt only keeps weak references to event filters, so the filters are held here.
@@ -201,21 +208,32 @@ def install_step_hover_effects():
     QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
 
     class StepHoverFilter(QtCore.QObject):
-        def __init__(self, widget, original_text, parent=None):
+        def __init__(
+            self,
+            widget,
+            original_text,
+            hover_bg="rgb(51, 49, 77)",
+            hover_border="rgb(33, 31, 59)",
+            parent=None,
+        ):
             super(StepHoverFilter, self).__init__(parent)
             self.widget = widget
             self.original_text = original_text
             self.normal_style = "font-weight: bold;"
             self.hover_style = (
-                "background-color: rgb(51, 49, 77); "
-                "border: 1px solid rgb(33, 31, 59); "
-                "color: white; font-weight: bold;"
+                "background-color: %s; "
+                "border: 1px solid %s; "
+                "color: white; font-weight: bold;" % (hover_bg, hover_border)
             )
             self.widget.setStyleSheet(self.normal_style)
 
         def eventFilter(self, watched, event):
             if event.type() == QtCore.QEvent.Enter:
-                self.widget.setStyleSheet(self.hover_style)
+                self.widget.setStyleSheet(
+                    self.hover_style
+                    if are_tooltips_enabled()
+                    else self.normal_style
+                )
             elif event.type() == QtCore.QEvent.Leave:
                 self.widget.setStyleSheet(self.normal_style)
             return False
@@ -225,10 +243,43 @@ def install_step_hover_effects():
         widget = find_widget(control_name, QtWidgets.QLabel)
         if widget is None:
             continue
-        hover_filter = StepHoverFilter(widget, str(number), widget)
+        if control_name == STEP_6:
+            hover_filter = StepHoverFilter(
+                widget,
+                str(number),
+                hover_bg="rgb(75, 39, 84)",
+                hover_border="rgb(57, 21, 66)",
+                parent=widget,
+            )
+        else:
+            hover_filter = StepHoverFilter(widget, str(number), parent=widget)
         widget.setMouseTracking(True)
         widget.installEventFilter(hover_filter)
         _STEP_HOVER_FILTERS.append(hover_filter)
+
+
+def are_tooltips_enabled():
+    return read_option_var_bool(OPTION_VAR_TOOLTIPS_ENABLED, True)
+
+
+def apply_tooltips_enabled(enabled=None):
+    if enabled is None:
+        enabled = are_tooltips_enabled()
+    qt = load_qt()
+    QtWidgets = qt.QtWidgets
+    if not enabled:
+        QtWidgets.QToolTip.hideText()
+        for hover_filter in _STEP_HOVER_FILTERS:
+            hover_filter.widget.setStyleSheet(hover_filter.normal_style)
+    for tooltip_filter in _FAST_TOOLTIP_FILTERS:
+        if tooltip_filter.always_enabled or tooltip_filter.icon_control:
+            tooltip_filter.widget.setToolTip("")
+            continue
+        if not enabled:
+            tooltip_filter.timer.stop()
+            tooltip_filter.widget.setToolTip("")
+        else:
+            tooltip_filter.widget.setToolTip(tooltip_filter.tooltip_html)
 
 
 def install_fast_tooltips():
@@ -243,19 +294,23 @@ def install_fast_tooltips():
             tooltip_html,
             delay_ms=120,
             icon_control=None,
+            always_enabled=False,
             parent=None,
         ):
             super(FastTooltipFilter, self).__init__(parent)
             self.widget = widget
             self.tooltip_html = tooltip_html
             self.icon_control = icon_control
+            self.always_enabled = always_enabled
             self.timer = QtCore.QTimer(self)
             self.timer.setSingleShot(True)
             self.timer.setInterval(delay_ms)
             self.timer.timeout.connect(self._show_tooltip)
 
-        def _show_tooltip(self):
-            if self.widget.underMouse():
+        def _show_tooltip(self, require_mouse_inside=True):
+            if not self.always_enabled and not are_tooltips_enabled():
+                return
+            if not require_mouse_inside or self.widget.underMouse():
                 position = self.widget.mapToGlobal(
                     QtCore.QPoint(0, self.widget.height())
                 )
@@ -273,12 +328,17 @@ def install_fast_tooltips():
                     cmds.iconTextButton(
                         self.icon_control, edit=True, image="help_line.png"
                     )
-                self.timer.start()
+                if self.always_enabled or are_tooltips_enabled():
+                    if self.timer.interval() == 0:
+                        self._show_tooltip(require_mouse_inside=False)
+                    else:
+                        self.timer.start()
             elif event.type() in (
                 QtCore.QEvent.MouseButtonPress,
                 QtCore.QEvent.MouseButtonRelease,
             ):
-                self.timer.start()
+                if self.always_enabled or are_tooltips_enabled():
+                    self.timer.start()
             elif event.type() == QtCore.QEvent.Leave:
                 self.timer.stop()
                 QtWidgets.QToolTip.hideText()
@@ -296,14 +356,21 @@ def install_fast_tooltips():
         (STEP_3, MENU_GUIDE_GROUP),
         (STEP_4, MENU_FROM_PREFIX),
         (STEP_5, MENU_MATERIAL),
+        (STEP_6, MENU_GEO_GROUP),
     )
     control_help = [
+        (
+            FOOTER_TOOLTIPS_TOGGLE,
+            cmds.iconTextButton(FOOTER_TOOLTIPS_TOGGLE, query=True, annotation=True),
+        ),
         (FOOTER_HELP, cmds.iconTextButton(FOOTER_HELP, query=True, annotation=True)),
     ]
     for control_name in (
         BUTTON_SAVE_TEMPLATE,
+        BUTTON_SAVE_ALL_TEMPLATES,
         BUTTON_LOAD_TEMPLATE,
         BUTTON_CLEAN_START,
+        BUTTON_CONVERT_TO_GEO,
     ):
         control_help.append(
             (
@@ -318,19 +385,34 @@ def install_fast_tooltips():
         cmds.optionMenu(source_name, edit=True, annotation="")
     cmds.optionMenu(MENU_TO_PREFIX, edit=True, annotation="")
 
+    enabled = are_tooltips_enabled()
     for control_name, tooltip_html in control_help:
         if not tooltip_html:
             continue
         widget = find_widget(control_name)
         if widget is None:
             continue
-        widget.setToolTip(tooltip_html)
-        delay_ms = 0 if control_name in STEP_LABELS else 120
+        always_enabled = control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE)
+        is_footer_icon = control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE)
+        if is_footer_icon:
+            cmds.iconTextButton(control_name, edit=True, annotation="")
+        widget.setToolTip(
+            ""
+            if is_footer_icon
+            else (tooltip_html if (always_enabled or enabled) else "")
+        )
+        delay_ms = (
+            0
+            if control_name in STEP_LABELS
+            or control_name in (FOOTER_HELP, FOOTER_TOOLTIPS_TOGGLE)
+            else 120
+        )
         tooltip_filter = FastTooltipFilter(
             widget,
             tooltip_html,
             delay_ms=delay_ms,
             icon_control=(FOOTER_HELP if control_name == FOOTER_HELP else None),
+            always_enabled=always_enabled,
             parent=widget,
         )
         widget.installEventFilter(tooltip_filter)
