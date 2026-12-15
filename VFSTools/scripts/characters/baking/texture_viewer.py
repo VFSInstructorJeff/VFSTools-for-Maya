@@ -5,6 +5,11 @@ import subprocess
 
 _VIEWER_INSTANCE = None
 
+# Mouse wheel zoom, where 1.0 is one image pixel per screen pixel.
+ZOOM_STEP = 1.25
+ZOOM_MIN = 0.1
+ZOOM_MAX = 16.0
+
 
 def _load_qt():
     try:
@@ -49,17 +54,15 @@ def show_texture_viewer(textures, title="Render Textures"):
             super(_TextureCanvas, self).__init__(parent)
             self._image_path = image_path
             self._pixmap = QtGui.QPixmap(image_path)
-
-            layout = QtWidgets.QVBoxLayout(self)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(0)
-
-            self._label = QtWidgets.QLabel(self)
-            self._label.setAlignment(QtCore.Qt.AlignCenter)
-            self._label.setMinimumSize(256, 256)
-            self._label.setToolTip(image_path)
-            self._label.setStyleSheet("background-color: rgb(30, 30, 30);")
-            layout.addWidget(self._label)
+            self._reduced = None
+            self._zoom = 1.0
+            self._fit = True
+            # Image pixel shown in the middle of the canvas.
+            self._center = QtCore.QPointF(
+                self._pixmap.width() / 2.0, self._pixmap.height() / 2.0
+            )
+            self.setMinimumSize(256, 256)
+            self.setToolTip(image_path)
 
             file_name = os.path.basename(image_path)
             if not self._pixmap.isNull():
@@ -76,6 +79,13 @@ def show_texture_viewer(textures, title="Render Textures"):
                 "color: white; font-size: 13px; background: transparent; padding: 2px 4px;"
             )
             self._info_label.adjustSize()
+
+            self._zoom_label = QtWidgets.QLabel(self)
+            self._zoom_label.setAttribute(
+                QtCore.Qt.WA_TransparentForMouseEvents, True
+            )
+            self._zoom_label.setStyleSheet(self._info_label.styleSheet())
+            self._zoom_label.setVisible(not self._pixmap.isNull())
 
             self._folder_button = QtWidgets.QToolButton(self)
             self._folder_button.setIcon(
@@ -102,8 +112,7 @@ def show_texture_viewer(textures, title="Render Textures"):
             )
             self._folder_button.clicked.connect(self._open_folder)
 
-            self._update_pixmap()
-            self._position_overlays()
+            self._update_view()
 
         def _open_folder(self):
             norm_path = os.path.normpath(self._image_path)
@@ -115,6 +124,10 @@ def show_texture_viewer(textures, title="Render Textures"):
         def _position_overlays(self):
             self._info_label.move(14, 10)
             self._info_label.raise_()
+            self._zoom_label.move(
+                max(0, self.width() - self._zoom_label.width() - 14), 10
+            )
+            self._zoom_label.raise_()
             margin = 10
             self._folder_button.move(
                 max(0, self.width() - self._folder_button.width() - margin),
@@ -124,24 +137,107 @@ def show_texture_viewer(textures, title="Render Textures"):
 
         def resizeEvent(self, event):
             super(_TextureCanvas, self).resizeEvent(event)
-            self._update_pixmap()
-            self._position_overlays()
+            self._update_view()
 
-        def _update_pixmap(self):
+        def wheelEvent(self, event):
+            delta = event.angleDelta().y()
+            if self._pixmap.isNull() or not delta:
+                super(_TextureCanvas, self).wheelEvent(event)
+                return
+            self._zoom_at(event.position(), ZOOM_STEP ** (delta / 120.0))
+            event.accept()
+
+        def _zoom_at(self, position, factor):
+            """Zoom by factor, keeping the image pixel under position in place."""
+            fit_zoom = self._fit_zoom()
+            old_zoom = self._zoom
+            new_zoom = old_zoom * factor
+            # Stop at fit and at 100% on the way past, so both are easy to find.
+            for stop in sorted((fit_zoom, 1.0), reverse=factor < 1.0):
+                if min(old_zoom, new_zoom) < stop < max(old_zoom, new_zoom):
+                    new_zoom = stop
+                    break
+            new_zoom = max(min(ZOOM_MIN, fit_zoom), new_zoom)
+            new_zoom = min(max(ZOOM_MAX, fit_zoom), new_zoom)
+
+            ratio = self.devicePixelRatioF()
+            offset = position - QtCore.QPointF(
+                self.width() / 2.0, self.height() / 2.0
+            )
+            self._center += offset * (ratio / old_zoom - ratio / new_zoom)
+            self._zoom = new_zoom
+            self._fit = new_zoom == fit_zoom
+            self._update_view()
+
+        def _fit_zoom(self):
+            ratio = self.devicePixelRatioF()
+            return min(
+                self.width() * ratio / self._pixmap.width(),
+                self.height() * ratio / self._pixmap.height(),
+            )
+
+        def _update_view(self):
+            if not self._pixmap.isNull():
+                if self._fit:
+                    self._zoom = self._fit_zoom()
+                scale = self._zoom / self.devicePixelRatioF()
+                self._center = QtCore.QPointF(
+                    self._clamp_center(
+                        self._center.x(), self._pixmap.width(), self.width() / scale
+                    ),
+                    self._clamp_center(
+                        self._center.y(), self._pixmap.height(), self.height() / scale
+                    ),
+                )
+                self._zoom_label.setText("{:.0f}%".format(self._zoom * 100.0))
+                self._zoom_label.adjustSize()
+            self._position_overlays()
+            self.update()
+
+        @staticmethod
+        def _clamp_center(center, image_size, visible_size):
+            """Keep the image filling the canvas, or centered if it is smaller."""
+            if image_size <= visible_size:
+                return image_size / 2.0
+            half = visible_size / 2.0
+            return max(half, min(image_size - half, center))
+
+        def paintEvent(self, event):
+            painter = QtGui.QPainter(self)
+            painter.fillRect(self.rect(), QtGui.QColor(30, 30, 30))
             if self._pixmap.isNull():
-                self._label.setText(
-                    "Could not load image:\n{}".format(self._image_path)
+                painter.setPen(QtGui.QColor(235, 235, 235))
+                painter.drawText(
+                    self.rect(),
+                    int(QtCore.Qt.AlignCenter | QtCore.Qt.TextWordWrap),
+                    "Could not load image:\n{}".format(self._image_path),
                 )
                 return
-            target_size = self._label.size()
-            if target_size.width() <= 1 or target_size.height() <= 1:
-                return
-            scaled = self._pixmap.scaled(
-                target_size,
-                QtCore.Qt.KeepAspectRatio,
-                QtCore.Qt.SmoothTransformation,
+
+            scale = self._zoom / self.devicePixelRatioF()
+            target = QtCore.QRectF(
+                self.width() / 2.0 - self._center.x() * scale,
+                self.height() / 2.0 - self._center.y() * scale,
+                self._pixmap.width() * scale,
+                self._pixmap.height() * scale,
             )
-            self._label.setPixmap(scaled)
+            pixmap = self._pixmap if self._zoom >= 1.0 else self._reduced_pixmap()
+            painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform, True)
+            painter.drawPixmap(target, pixmap, QtCore.QRectF(pixmap.rect()))
+
+        def _reduced_pixmap(self):
+            """Return a cached, smoothly reduced copy for zoom below 100%."""
+            size = QtCore.QSize(
+                max(1, int(round(self._pixmap.width() * self._zoom))),
+                max(1, int(round(self._pixmap.height() * self._zoom))),
+            )
+            if self._reduced is None or self._reduced.size() != size:
+                self._reduced = self._pixmap.scaled(
+                    size,
+                    QtCore.Qt.IgnoreAspectRatio,
+                    QtCore.Qt.SmoothTransformation,
+                )
+            return self._reduced
 
     class _RenderTextureViewer(QtWidgets.QDialog):
         def __init__(self, parent=None):
