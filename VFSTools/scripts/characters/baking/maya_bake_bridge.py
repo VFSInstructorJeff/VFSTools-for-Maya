@@ -33,8 +33,11 @@ ANTIALIASING_OPTIONS = (
     ("High 8x8", 8),
 )
 
-# The shelf button reloads this module, so keep track of a bake already running.
+DEPENDENCY_CHECK = "import cv2, moderngl, glcontext, numpy, trimesh; from PIL import Image"
+
+# The shelf button reloads this module, so keep track of work already running.
 _ACTIVE_JOB = globals().get("_ACTIVE_JOB")
+_ACTIVE_INSTALL = globals().get("_ACTIVE_INSTALL")
 
 
 def _baker_path():
@@ -66,8 +69,7 @@ def _system_python_command():
 def _check_baker_dependencies(python_command):
     """Fail early with an install command if the selected Python lacks baker packages."""
     check = subprocess.run(
-        python_command
-        + ["-c", "import cv2, moderngl, glcontext, numpy, trimesh; from PIL import Image"],
+        python_command + ["-c", DEPENDENCY_CHECK],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         universal_newlines=True,
@@ -81,9 +83,68 @@ def _check_baker_dependencies(python_command):
     missing = detail[-1] if detail else "A required Python package could not be imported."
     raise RuntimeError(
         "The GPU baker's Python environment is missing a dependency ({}).\n\n"
-        "Install the baker packages in this Python, then click the shelf button again:\n"
+        "Click INSTALL PLUGINS in the X-Gen Template Tool, or install the packages "
+        "yourself, then bake again:\n"
         "{} -m pip install -r \"{}\"".format(missing, python_label, requirements)
     )
+
+
+def _install_script(python_command):
+    """Return the PowerShell script that installs the baker's Python packages."""
+
+    def quote(value):
+        return "'{}'".format(value.replace("'", "''"))
+
+    folder = os.path.dirname(_baker_path())
+    python = "& " + " ".join(quote(part) for part in python_command)
+    install = python + " -m pip install -r "
+    return "\n".join(
+        (
+            "$Host.UI.RawUI.WindowTitle = 'Install GPU Baker Plugins'",
+            "Write-Host {}".format(quote("Python: " + " ".join(python_command))),
+            install + quote(os.path.join(folder, "requirements.txt")),
+            "$installed = $LASTEXITCODE -eq 0",
+            "if ($installed) {",
+            "    " + install + quote(os.path.join(folder, "requirements-optional.txt")),
+            "    if ($LASTEXITCODE -ne 0) {",
+            "        Write-Host 'Optional FBX support (assimp-py) was not installed. "
+            "Baking from Maya works without it.' -ForegroundColor Yellow",
+            "    }",
+            "    {} -c {}".format(python, quote(DEPENDENCY_CHECK)),
+            "    $installed = $LASTEXITCODE -eq 0",
+            "}",
+            "Write-Host ''",
+            "if ($installed) {",
+            "    Write-Host 'The GPU baker plugins are installed.' -ForegroundColor Green",
+            "} else {",
+            "    Write-Host 'The plugins were NOT installed. See the messages above.' "
+            "-ForegroundColor Red",
+            "}",
+            "Read-Host 'Press Enter to close this window'",
+        )
+    )
+
+
+def install_plugins(*_):
+    """Install the baker's Python packages in a PowerShell window."""
+    global _ACTIVE_INSTALL
+    if _ACTIVE_INSTALL is not None and _ACTIVE_INSTALL.poll() is None:
+        cmds.warning("[GPU Normal Baker] The plugin install window is already open.")
+        return
+    try:
+        _ACTIVE_INSTALL = subprocess.Popen(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-Command",
+                _install_script(_system_python_command()),
+            ],
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+        )
+    except (OSError, RuntimeError) as error:
+        _show_error("Install Plugins", str(error))
+        return
+    print("[GPU Normal Baker] Installing plugins; see the PowerShell window.")
 
 
 def _selected_mesh_transforms():

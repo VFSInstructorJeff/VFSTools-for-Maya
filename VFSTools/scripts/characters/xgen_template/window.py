@@ -21,6 +21,7 @@ from characters.xgen_template.constants import (
     COLOR_VARIATION_OUTPUT_FILENAME,
     OPACITY_OUTPUT_FILENAME,
     BUTTON_CLEAN_START,
+    BUTTON_INSTALL_PLUGINS,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
     BUTTON_RENDER_LOCATION,
@@ -1973,6 +1974,12 @@ def _choose_render_folder(*_):
         show_message("Render Folder Error", str(error), icon="critical")
 
 
+def _install_plugins_from_window(*_):
+    from characters.baking import maya_bake_bridge
+
+    maya_bake_bridge.install_plugins()
+
+
 def _refresh_scene_ui(*_):
     try:
         refresh_scene_dropdowns()
@@ -2447,6 +2454,21 @@ def build_ui():
     # Render-texture workflow: destination group and render settings.
     cmds.separator(height=4, style="none")
     cmds.separator(style="single", height=5)
+    _action_button(
+        BUTTON_INSTALL_PLUGINS,
+        "INSTALL PLUGINS",
+        (0.55, 0.36, 0.70),
+        _tooltip(
+            235,
+            "<b><i>Installs</i></b> the Python packages the<br>"
+            "<b><i>GPU Normal Bake</i></b> needs.",
+            "Only needed <b><i>once per computer</i></b>.<br>"
+            "Progress shows in a PowerShell window.",
+        ),
+        _install_plugins_from_window,
+        pressed_color=(76, 42, 104),
+        hover_color=(166, 104, 214),
+    )
     _begin_step_row(
         STEP_6,
         1,

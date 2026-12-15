@@ -1,0 +1,2 @@
+# Optional FBX input support; Maya's bridge exports OBJ by default.
+assimp-py>=1.2; python_version >= "3.12"

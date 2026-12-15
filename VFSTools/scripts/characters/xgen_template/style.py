@@ -4,6 +4,7 @@ import maya.cmds as cmds
 
 from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
+    BUTTON_INSTALL_PLUGINS,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
     BUTTON_RENDER_LOCATION,
@@ -426,6 +427,7 @@ def install_fast_tooltips():
         BUTTON_SAVE_ALL_TEMPLATES,
         BUTTON_LOAD_TEMPLATE,
         BUTTON_CLEAN_START,
+        BUTTON_INSTALL_PLUGINS,
         BUTTON_RENDER_TEXTURES,
     ):
         control_help.append(
