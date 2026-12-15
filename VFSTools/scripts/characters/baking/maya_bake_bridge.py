@@ -396,14 +396,14 @@ def bake_scene_groups_256(*_):
             "--high", high_obj,
             "--low", low_obj,
             "--out", output_path,
-            "--res", "1024",
+            "--res", "4096",
             "--ray_dist", "10.0",
             "--u_max", "0.5",
             "--padding", "0",
             "--flip_y",
         ]
         print(
-            "[GPU Normal Baker] Starting 1024 bake (1x1, left 50% UV remapped to full output, no dilation, 10.0 ray distance): high='{}', low='{}', output='{}'.".format(
+            "[GPU Normal Baker] Starting 4096 bake (1x1, left 50% UV remapped to full output, no dilation, 10.0 ray distance): high='{}', low='{}', output='{}'.".format(
                 high_group, low_group, output_path
             )
         )

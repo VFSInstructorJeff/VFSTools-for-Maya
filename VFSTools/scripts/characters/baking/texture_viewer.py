@@ -1,6 +1,7 @@
 """Floating tabbed texture inspection window for GPU Baker outputs."""
 
 import os
+import subprocess
 
 _VIEWER_INSTANCE = None
 
@@ -59,11 +60,72 @@ def show_texture_viewer(textures, title="Render Textures"):
             self._label.setToolTip(image_path)
             self._label.setStyleSheet("background-color: rgb(30, 30, 30);")
             layout.addWidget(self._label)
+
+            file_name = os.path.basename(image_path)
+            if not self._pixmap.isNull():
+                info_text = "{}  ( {} x {} )".format(
+                    file_name, self._pixmap.width(), self._pixmap.height()
+                )
+            else:
+                info_text = file_name
+            self._info_label = QtWidgets.QLabel(info_text, self)
+            self._info_label.setAttribute(
+                QtCore.Qt.WA_TransparentForMouseEvents, True
+            )
+            self._info_label.setStyleSheet(
+                "color: white; font-size: 13px; background: transparent; padding: 2px 4px;"
+            )
+            self._info_label.adjustSize()
+
+            self._folder_button = QtWidgets.QToolButton(self)
+            self._folder_button.setIcon(
+                self.style().standardIcon(QtWidgets.QStyle.SP_DirIcon)
+            )
+            self._folder_button.setIconSize(QtCore.QSize(22, 22))
+            self._folder_button.setFixedSize(32, 32)
+            self._folder_button.setToolTip(
+                "Open folder in Windows Explorer:\n{}".format(
+                    os.path.dirname(image_path)
+                )
+            )
+            self._folder_button.setStyleSheet(
+                """
+                QToolButton {
+                    background-color: rgba(30, 30, 30, 170);
+                    border: 1px solid rgba(255, 255, 255, 45);
+                    border-radius: 4px;
+                }
+                QToolButton:hover {
+                    background-color: rgba(65, 65, 65, 220);
+                }
+                """
+            )
+            self._folder_button.clicked.connect(self._open_folder)
+
             self._update_pixmap()
+            self._position_overlays()
+
+        def _open_folder(self):
+            norm_path = os.path.normpath(self._image_path)
+            if os.path.isfile(norm_path):
+                subprocess.Popen(["explorer", "/select,", norm_path])
+            else:
+                os.startfile(os.path.dirname(norm_path))
+
+        def _position_overlays(self):
+            self._info_label.move(14, 10)
+            self._info_label.raise_()
+            margin = 10
+            self._folder_button.move(
+                max(0, self.width() - self._folder_button.width() - margin),
+                max(0, self.height() - self._folder_button.height() - margin),
+            )
+            self._folder_button.raise_()
 
         def resizeEvent(self, event):
             super(_TextureCanvas, self).resizeEvent(event)
             self._update_pixmap()
+            self._position_overlays()
 
         def _update_pixmap(self):
             if self._pixmap.isNull():
