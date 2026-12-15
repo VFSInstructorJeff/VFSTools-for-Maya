@@ -15,6 +15,8 @@ from environments.layer_editor.constants import VISIBLE, HIDDEN, TEMPLATE_LAYER_
 
 class TemplateLayerWidget(LayerWidget):
 
+    IS_TEMPLATE = True
+
     value_set = Signal(str, object)     # The user changed a setting: field name, new value
     reset_requested = Signal()          # The user asked to clear the template (still needs Apply)
 
@@ -41,20 +43,20 @@ class TemplateLayerWidget(LayerWidget):
                                   "Leave empty to keep Maya's default layer names.")
         self._refresh_name_style()
 
-        # Nothing to export
+        # Nothing to export, and no layer whose meshes could be filtered (the All / Geo / UCX view is per layer)
         self.export_button.setVisible(False)
+        self.ucx_button.setVisible(False)
 
         self.color_button.setToolTip("Color layers start with")
         self.visibility_button.setToolTip("Visibility layers start with")
         self.mode_button.setToolTip("Layer mode layers start with: Normal / Template / Reference")
         self.export_toggle.setToolTip("Toggle export settings")
-        self.path_button.setToolTip("Export folder layers start with")
+        self.path_button.setToolTip("Export folder layers start with (the Engine folder on Baked layers)")
+        self.second_path_button.setToolTip("RGBm folder (Tiled) / Baking folder (Baked) layers start with")
         self.origin_checkbox.setToolTip("Layers start with 'move to origin' enabled")
-        self.legc_checkbox.setToolTip("Layers start with 'run RGB Mask on export' enabled.\n"
-                                      "Also switches between the regular and the RGBm export folder.")
+        self.rgbm_checkbox.setToolTip("Layers start with 'run RGB Mask on export' enabled (Tiled layers)")
         self.mode_tab.setToolTip("Layers start in this mode (click to switch between Tiled and Baked)")
-        self.res_button.setToolTip("Baked layers start on this mode: High / Low / High-Low")
-        self.ucx_checkbox.setToolTip("Baked layers start with 'Include UCX' enabled")
+        self.res_button.setToolTip("Layers start on this mode: High-Low / High / Low")
 
     # ------------ REFRESH ------------
 
@@ -72,14 +74,12 @@ class TemplateLayerWidget(LayerWidget):
             self.visibility_button.setIcon(QIcon(VISIBLE) if d.visibility else QIcon(HIDDEN))
             self.mode_button.setText(LAYER_MODES[d.display_type])
             self.origin_checkbox.setChecked(d.use_origin)
-            self.legc_checkbox.setChecked(d.legc_on_export)
-            self.ucx_checkbox.setChecked(d.include_ucx)
-            self.path_edit.setText(d.export_path)
-            self.legc_path_edit.setText(d.legc_export_path)
-            if d.export_path or d.legc_export_path or d.legc_on_export:
+            self.rgbm_checkbox.setChecked(d.rgbm_on_export)
+            # (The path boxes are filled in by _refresh_mode_ui -> _refresh_path_view)
+            if d.export_path or d.rgbm_export_path or d.baking_export_path or d.rgbm_on_export:
                 self.export_toggle.setChecked(True)
             self.apply_color_styles()
-            self._refresh_mode_ui()     # Tab, H/L/HL button, and which of RGBm / Include UCX is shown (also refreshes the path view)
+            self._refresh_mode_ui()     # Tab, HL/H/L button, and which second row (RGBm / Baking) is shown (also refreshes the path view)
         finally:
             self._loading = False
 
@@ -108,10 +108,10 @@ class TemplateLayerWidget(LayerWidget):
         self.data.use_origin = checked
         self._emit_value("use_origin", checked)
 
-    def on_legc_toggled(self, checked):
-        self.data.legc_on_export = checked
+    def on_rgbm_toggled(self, checked):
+        self.data.rgbm_on_export = checked
         self._refresh_path_view()
-        self._emit_value("legc_on_export", checked)
+        self._emit_value("rgbm_on_export", checked)
 
     def set_baked(self, baked):
         baked = bool(baked)
@@ -123,16 +123,19 @@ class TemplateLayerWidget(LayerWidget):
         self._emit_value("baked", baked)
         self._emit_value("res_mode", "HL")
 
+    def toggle_bake_mode(self):
+        # The template has no layer contents, so there is nothing to confirm
+        self.set_baked(not self.data.baked)
+
+    def cycle_ucx_mode(self):
+        pass  # The All / Geo / UCX view belongs to real layers, not to the template
+
     def cycle_res_mode(self):
-        # No layer to look at here, so it simply cycles H -> L -> HL
+        # No layer to look at here, so it simply cycles HL -> H -> L -> HL
         next_mode = RES_MODES[(RES_MODES.index(self.data.res_mode) + 1) % len(RES_MODES)]
         self.data.res_mode = next_mode
         self.res_button.setText(next_mode)
         self._emit_value("res_mode", next_mode)
-
-    def on_include_ucx_toggled(self, checked):
-        self.data.include_ucx = checked
-        self._emit_value("include_ucx", checked)
 
     def _name_is_editing(self):
         return False    # The name field is always editable, but keeps the flat row look
@@ -147,24 +150,29 @@ class TemplateLayerWidget(LayerWidget):
         self._emit_value("color_rgb", rgb)
 
     def pick_export_path(self):
-        is_legc = self._should_run_legc()
-        current_path = self.data.legc_export_path if is_legc else self.data.export_path
-
         path = QFileDialog.getExistingDirectory(
             self,
-            "Select Template RGBm Export Folder" if is_legc else "Select Template Export Folder",
-            current_path or ""
+            "Select Template Engine Export Folder" if self.data.baked else "Select Template Export Folder",
+            self.data.export_path or ""
         )
-        if not path:
-            return
-        if is_legc:
-            self.data.legc_export_path = path
-            self.legc_path_edit.setText(path)
-            self._emit_value("legc_export_path", path)
-        else:
+        if path:
             self.data.export_path = path
-            self.path_edit.setText(path)
+            self._refresh_path_view()
             self._emit_value("export_path", path)
+
+    def pick_second_path(self):
+        if self.data.baked:
+            path = QFileDialog.getExistingDirectory(self, "Select Template Baking Export Folder", self.data.baking_export_path or "")
+            if path:
+                self.data.baking_export_path = path
+                self._refresh_path_view()
+                self._emit_value("baking_export_path", path)
+        else:
+            path = QFileDialog.getExistingDirectory(self, "Select Template RGBm Export Folder", self.data.rgbm_export_path or "")
+            if path:
+                self.data.rgbm_export_path = path
+                self._refresh_path_view()
+                self._emit_value("rgbm_export_path", path)
 
     def start_rename(self):
         pass  # The name field is always editable

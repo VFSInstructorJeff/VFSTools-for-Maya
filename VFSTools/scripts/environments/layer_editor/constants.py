@@ -11,6 +11,10 @@ HELP_URL = ""
 TEMPLATE_LAYER_LABEL = "TEMPLATE LAYER"
 TEMPLATE_LAYER_UUID = "__vfs_template_layer__"
 
+# ---- LAYER NAMING ----
+# Internal suffix of every Maya layer made/managed by the tool. Never shown in the tool itself (see layer_naming.py)
+LAYER_SUFFIX = "_LYR"
+
 # ---- DIRECTORIES ----
 from core.paths import ICON_DIR  # <module root>/icons
 
