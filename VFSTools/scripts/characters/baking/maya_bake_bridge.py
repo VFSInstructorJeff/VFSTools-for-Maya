@@ -22,7 +22,19 @@ RAY_DISTANCE_FIELD = "vfsGpuBakerRayDistance"
 FLIP_GREEN_CHECKBOX = "vfsGpuBakerFlipGreen"
 BAKE_BUTTON = "vfsGpuBakerRun"
 
-_ACTIVE_JOB = None
+ANTIALIASING_WINDOW = "vfsGpuBakerAntialiasingWindow"
+ANTIALIASING_MENU = "vfsGpuBakerAntialiasing"
+ANTIALIASING_BAKE_BUTTON = "vfsGpuBakerAntialiasingRun"
+OPTION_VAR_ANTIALIASING = "vfsGpuBaker_Antialiasing"
+ANTIALIASING_OPTIONS = (
+    ("Preview 1x1", 1),
+    ("Low 2x2", 2),
+    ("Medium 4x4", 4),
+    ("High 8x8", 8),
+)
+
+# The shelf button reloads this module, so keep track of a bake already running.
+_ACTIVE_JOB = globals().get("_ACTIVE_JOB")
 
 
 def _baker_path():
@@ -231,6 +243,7 @@ def _finish_job(return_code, output_path, temp_folder):
             cmds.button(BAKE_BUTTON, edit=True, enable=True, label="Bake Normal Map")
     shutil.rmtree(temp_folder, ignore_errors=True)
     _ACTIVE_JOB = None
+    _refresh_antialiasing_bake_button()
 
 
 def _launch_worker(command, output_path, temp_folder):
@@ -345,8 +358,11 @@ def _start_bake(*_):
         _show_error("GPU Normal Baker", str(error))
 
 
-def bake_scene_groups_256(*_):
-    """Bake BAKE_NM_HIGH onto BAKE_NM_LOW at 256 using the saved XGen path."""
+def bake_scene_groups_256(*_, antialiasing=1):
+    """Bake BAKE_NM_HIGH onto BAKE_NM_LOW using the saved XGen path.
+
+    ``antialiasing`` is the sample grid per pixel: 1, 2, 4 or 8.
+    """
     global _ACTIVE_JOB
     if _ACTIVE_JOB is not None:
         cmds.warning("[GPU Normal Baker] A bake is already running.")
@@ -400,11 +416,12 @@ def bake_scene_groups_256(*_):
             "--ray_dist", "10.0",
             "--u_max", "0.5",
             "--padding", "0",
+            "--aa", str(antialiasing),
             "--flip_y",
         ]
         print(
-            "[GPU Normal Baker] Starting 4096 bake (1x1, left 50% UV remapped to full output, no dilation, 10.0 ray distance): high='{}', low='{}', output='{}'.".format(
-                high_group, low_group, output_path
+            "[GPU Normal Baker] Starting 4096 bake ({0}x{0} antialiasing, left 50% UV remapped to full output, no dilation, 10.0 ray distance): high='{1}', low='{2}', output='{3}'.".format(
+                antialiasing, high_group, low_group, output_path
             )
         )
         _launch_worker(command, output_path, temp_folder)
@@ -412,6 +429,67 @@ def bake_scene_groups_256(*_):
         if temp_folder:
             shutil.rmtree(temp_folder, ignore_errors=True)
         _show_error("GPU Normal Baker", str(error))
+
+
+def _save_antialiasing_selection(*_):
+    label = cmds.optionMenu(ANTIALIASING_MENU, query=True, value=True)
+    cmds.optionVar(stringValue=(OPTION_VAR_ANTIALIASING, label))
+
+
+def _refresh_antialiasing_bake_button():
+    if not cmds.window(ANTIALIASING_WINDOW, exists=True):
+        return
+    baking = _ACTIVE_JOB is not None
+    cmds.button(
+        ANTIALIASING_BAKE_BUTTON,
+        edit=True,
+        enable=not baking,
+        label="Baking..." if baking else "Bake Normal Map",
+    )
+
+
+def _bake_with_selected_antialiasing(*_):
+    label = cmds.optionMenu(ANTIALIASING_MENU, query=True, value=True)
+    bake_scene_groups_256(antialiasing=dict(ANTIALIASING_OPTIONS)[label])
+    _refresh_antialiasing_bake_button()
+
+
+def show_antialiasing_window(*_):
+    """Open a floating window to choose the antialiasing and start the bake."""
+    if cmds.window(ANTIALIASING_WINDOW, exists=True):
+        cmds.deleteUI(ANTIALIASING_WINDOW)
+
+    cmds.window(
+        ANTIALIASING_WINDOW,
+        title="GPU Normal Bake",
+        sizeable=False,
+        widthHeight=(300, 92),
+    )
+    cmds.columnLayout(adjustableColumn=True, rowSpacing=7, columnOffset=("both", 10))
+    cmds.separator(style="none", height=3)
+    cmds.rowLayout(numberOfColumns=2, adjustableColumn=2, columnWidth2=(90, 190))
+    cmds.text(label="Antialiasing", align="left")
+    cmds.optionMenu(
+        ANTIALIASING_MENU,
+        annotation="More samples give smoother edges but take longer to bake.",
+        changeCommand=_save_antialiasing_selection,
+    )
+    labels = [label for label, _ in ANTIALIASING_OPTIONS]
+    for label in labels:
+        cmds.menuItem(label=label)
+    saved = cmds.optionVar(query=OPTION_VAR_ANTIALIASING)
+    if saved in labels:
+        cmds.optionMenu(ANTIALIASING_MENU, edit=True, value=saved)
+    cmds.setParent("..")
+    cmds.button(
+        ANTIALIASING_BAKE_BUTTON,
+        label="Bake Normal Map",
+        height=34,
+        command=_bake_with_selected_antialiasing,
+    )
+    _refresh_antialiasing_bake_button()
+    cmds.showWindow(ANTIALIASING_WINDOW)
+    return ANTIALIASING_WINDOW
 
 
 def show_ui():

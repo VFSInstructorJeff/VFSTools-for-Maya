@@ -109,7 +109,7 @@ global proc shelf_VFS_Characters () {
         -manage 1
         -visible 1
         -preventOverride 0
-        -annotation "Bake a 256 tangent-space normal map from BAKE_NM_HIGH to BAKE_NM_LOW"
+        -annotation "Choose the antialiasing, then bake a tangent-space normal map from BAKE_NM_HIGH to BAKE_NM_LOW"
         -enableBackground 0
         -backgroundColor 0 0 0
         -highlightColor 0.321569 0.521569 0.65098
@@ -125,7 +125,7 @@ global proc shelf_VFS_Characters () {
         -style "iconOnly"
         -marginWidth 0
         -marginHeight 1
-        -command "import importlib\nfrom characters.baking import maya_bake_bridge\nimportlib.reload(maya_bake_bridge)\nmaya_bake_bridge.bake_scene_groups_256()"
+        -command "import importlib\nfrom characters.baking import maya_bake_bridge\nimportlib.reload(maya_bake_bridge)\nmaya_bake_bridge.show_antialiasing_window()"
         -sourceType "python"
         -commandRepeatable 1
         -flat 1

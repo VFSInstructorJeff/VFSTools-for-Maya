@@ -37,6 +37,8 @@ in vec3 in_normal;
 in vec4 in_tangent;
 in vec2 in_uv;
 
+uniform vec2 sample_offset;
+
 out vec3 world_position;
 out vec3 world_normal;
 out vec3 world_tangent;
@@ -49,7 +51,7 @@ void main() {
     world_normal = normal;
     world_tangent = tangent;
     world_bitangent = normalize(cross(normal, tangent)) * in_tangent.w;
-    gl_Position = vec4(in_uv * 2.0 - 1.0, 0.0, 1.0);
+    gl_Position = vec4(in_uv * 2.0 - 1.0 + sample_offset, 0.0, 1.0);
 }
 """
 
@@ -130,7 +132,28 @@ uniform int root_node;
 uniform int triangle_chunk_size;
 uniform float ray_distance;
 uniform int flip_green;
-layout(rgba32f, binding = 0) writeonly uniform image2D output_image;
+uniform int sample_index;
+uniform int sample_count;
+layout(rgba32f, binding = 0) uniform image2D output_image;
+
+// Add one antialiasing sample to the pixel: rgb sums the tangent normals and
+// alpha counts the high-poly hits. The last sample converts the sum to color.
+void add_sample(ivec2 pixel, vec3 tangent_normal, float hit) {
+    vec4 total = vec4(tangent_normal, hit);
+    if (sample_index > 0) {
+        total += imageLoad(output_image, pixel);
+    }
+    if (sample_index == sample_count - 1) {
+        float total_length = length(total.xyz);
+        if (total.w < 0.5 || total_length < 1e-6) {
+            total = vec4(0.5, 0.5, 1.0, 0.0);
+        } else {
+            vec3 average = sample_count > 1 ? total.xyz / total_length : total.xyz;
+            total = vec4(average * 0.5 + 0.5, 1.0);
+        }
+    }
+    imageStore(output_image, pixel, total);
+}
 
 bool ray_hits_aabb(vec3 origin, vec3 direction, vec3 bounds_min,
                    vec3 bounds_max, float max_distance) {
@@ -248,7 +271,7 @@ void main() {
         return;
     }
     if (texelFetch(coverage_texture, pixel, 0).r < 0.5) {
-        imageStore(output_image, pixel, vec4(0.5, 0.5, 1.0, 0.0));
+        add_sample(pixel, vec3(0.0), 0.0);
         return;
     }
 
@@ -278,7 +301,7 @@ void main() {
     );
 
     if (!positive_hit && !negative_hit) {
-        imageStore(output_image, pixel, vec4(0.5, 0.5, 1.0, 0.0));
+        add_sample(pixel, vec3(0.0, 0.0, 1.0), 0.0);
         return;
     }
     if (positive_hit && (!negative_hit || positive_distance <= negative_distance)) {
@@ -295,8 +318,7 @@ void main() {
     if (flip_green != 0) {
         tangent_normal.y = -tangent_normal.y;
     }
-    imageStore(output_image, pixel,
-               vec4(tangent_normal * 0.5 + 0.5, 1.0));
+    add_sample(pixel, tangent_normal, 1.0);
 }
 """
 
@@ -588,6 +610,25 @@ def _create_gl_context():
     )
 
 
+def _sample_offsets(antialiasing):
+    """Return evenly spaced (x, y) positions in a pixel, relative to its center."""
+    steps = [(index + 0.5) / antialiasing - 0.5 for index in range(antialiasing)]
+    return [(x, y) for y in steps for x in steps]
+
+
+def _draw_uv_gbuffer(context, framebuffer, program, vertex_array, resolution,
+                     offset=(0.0, 0.0)):
+    """Rasterize the low-poly UVs, shifted by a fraction of a pixel."""
+    framebuffer.use()
+    framebuffer.clear(0.0, 0.0, 0.0, 0.0)
+    context.viewport = (0, 0, resolution, resolution)
+    program["sample_offset"].value = tuple(
+        2.0 * value / resolution for value in offset
+    )
+    vertex_array.render(mode=moderngl.TRIANGLES)
+    context.finish()
+
+
 def _build_uv_gbuffer(context, attributes, resolution):
     positions, normals, tangents, uvs, faces = attributes
     packed_vertices = np.concatenate(
@@ -604,8 +645,6 @@ def _build_uv_gbuffer(context, attributes, resolution):
         texture.repeat_x = False
         texture.repeat_y = False
     framebuffer = context.framebuffer(color_attachments=attachments)
-    framebuffer.use()
-    framebuffer.clear(0.0, 0.0, 0.0, 0.0)
     context.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE | moderngl.BLEND)
 
     program = context.program(
@@ -629,14 +668,12 @@ def _build_uv_gbuffer(context, attributes, resolution):
         index_buffer=index_buffer,
         index_element_size=4,
     )
-    context.viewport = (0, 0, resolution, resolution)
-    vertex_array.render(mode=moderngl.TRIANGLES)
-    context.finish()
+    _draw_uv_gbuffer(context, framebuffer, program, vertex_array, resolution)
     return framebuffer, attachments, (program, vertex_buffer, index_buffer, vertex_array)
 
 
 def _trace_rays(context, gbuffer, bvh_nodes, high_triangles, resolution,
-                ray_distance, flip_y, root_node, u_max):
+                ray_distance, flip_y, root_node, u_max, antialiasing, draw_gbuffer):
     if not len(bvh_nodes) or not len(high_triangles):
         raise ValueError("The high-poly mesh has no triangles for ray tracing.")
     max_storage = context.info.get("GL_MAX_SHADER_STORAGE_BLOCK_SIZE")
@@ -686,7 +723,8 @@ def _trace_rays(context, gbuffer, bvh_nodes, high_triangles, resolution,
     node_buffer.bind_to_storage_buffer(0)
     for index, buffer in enumerate(triangle_buffers, start=1):
         buffer.bind_to_storage_buffer(index)
-    output.bind_to_image(0, read=False, write=True)
+    output.bind_to_image(0, read=True, write=True)
+    offsets = _sample_offsets(antialiasing)
     uniforms = {
         "position_texture": 0,
         "normal_texture": 1,
@@ -699,19 +737,26 @@ def _trace_rays(context, gbuffer, bvh_nodes, high_triangles, resolution,
         "triangle_chunk_size": max_triangle_chunk,
         "ray_distance": float(ray_distance),
         "flip_green": 1 if flip_y else 0,
+        "sample_count": len(offsets),
     }
     for name, value in uniforms.items():
         shader[name].value = value
     for unit, texture in enumerate(gbuffer):
         texture.use(location=unit)
 
-    shader.run(
-        group_x=(resolution + 7) // 8,
-        group_y=(resolution + 7) // 8,
-        group_z=1,
-    )
-    context.memory_barrier()
-    context.finish()
+    # One GPU dispatch per sample, so no single dispatch is longer than at 1x1.
+    for index, offset in enumerate(offsets):
+        draw_gbuffer(offset)
+        shader["sample_index"].value = index
+        shader.run(
+            group_x=(resolution + 7) // 8,
+            group_y=(resolution + 7) // 8,
+            group_z=1,
+        )
+        context.memory_barrier()
+        context.finish()
+        if len(offsets) > 1 and (index + 1) % antialiasing == 0:
+            _log("Antialiasing: {} of {} samples.".format(index + 1, len(offsets)))
     return output, (node_buffer, *triangle_buffers, shader)
 
 
@@ -778,7 +823,8 @@ def _write_image(path, normal_map):
 
 
 def bake_normal_map(high_path, low_path, output_path, resolution=2048,
-                    ray_distance=1.0, padding=16, flip_y=True, u_max=1.0):
+                    ray_distance=1.0, padding=16, flip_y=True, u_max=1.0,
+                    antialiasing=1):
     if resolution < 16:
         raise ValueError("Resolution must be at least 16 pixels.")
     if ray_distance <= 0.0:
@@ -787,6 +833,8 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
         raise ValueError("Padding cannot be negative.")
     if not 0.0 < u_max <= 1.0:
         raise ValueError("U max must be greater than zero and no greater than one.")
+    if antialiasing < 1:
+        raise ValueError("Antialiasing must be at least 1.")
 
     _log("Loading low-poly mesh...")
     low_mesh = _load_mesh(low_path, "Low-poly")
@@ -868,7 +916,18 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
                 "The low-poly mesh rasterized no UV pixels. Check that its active "
                 "UV set is within the 0-1 tile."
             )
-        _log("Tracing high-poly rays on the GPU...")
+        program, _, _, vertex_array = gbuffer_resources
+
+        def draw_gbuffer(offset):
+            _draw_uv_gbuffer(
+                context, framebuffer, program, vertex_array, resolution, offset
+            )
+
+        _log(
+            "Tracing high-poly rays on the GPU ({0}x{0} antialiasing)...".format(
+                antialiasing
+            )
+        )
         output_texture, trace_resources = _trace_rays(
             context,
             gbuffer,
@@ -879,6 +938,8 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
             flip_y,
             root_node,
             u_max,
+            antialiasing,
+            draw_gbuffer,
         )
         resources.append(output_texture)
         resources.extend(trace_resources)
@@ -938,6 +999,13 @@ def _parse_args(argv=None):
         help="Trace only UV pixels from U=0 to this value (default: 1.0).",
     )
     parser.add_argument(
+        "--aa",
+        type=int,
+        choices=(1, 2, 4, 8),
+        default=1,
+        help="Antialiasing grid per pixel; 4 traces 4x4 samples (default: 1).",
+    )
+    parser.add_argument(
         "--flip_y",
         dest="flip_y",
         action="store_true",
@@ -966,6 +1034,7 @@ def main(argv=None):
             padding=args.padding,
             flip_y=args.flip_y,
             u_max=args.u_max,
+            antialiasing=args.aa,
         )
     except Exception as error:
         print("GPU baker error: {}".format(error), file=sys.stderr, flush=True)
