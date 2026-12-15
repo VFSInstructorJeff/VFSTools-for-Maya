@@ -175,7 +175,7 @@ def confirm_render_textures_run(
     content_layout.addSpacing(0)
 
     intro = QtWidgets.QLabel(
-        "<b><i>NOTE: Render Size sets output size. Sampling Quality applies to Transfer Maps only.</i></b>",
+        "<b><i>NOTE: Render Size sets output size. Antialiasing applies to the GPU Baker only.</i></b>",
         dialog,
     )
     intro.setTextFormat(rich_text)
@@ -216,7 +216,7 @@ def confirm_render_textures_run(
         return checkbox
 
     normal_checkbox = add_render_option(
-        "NORMAL MAP (transfer maps)",
+        "NORMAL MAP (gpu baker)",
         normal_output_path,
         _RENDER_CHECKBOX_OPTION_VARS[1],
     )
@@ -294,13 +294,12 @@ def _warning_dialog(title):
     layout = QtWidgets.QGridLayout(dialog)
     layout.setColumnStretch(1, 1)
 
-    warning_pixmap = getattr(QtWidgets.QStyle, "SP_MessageBoxWarning", None)
-    if warning_pixmap is None:
-        warning_pixmap = QtWidgets.QStyle.StandardPixmap.SP_MessageBoxWarning
+    # dialog.style() can fail in Maya with "QProxyStyle already deleted", so
+    # take the standard warning icon from a message box that is never shown.
+    icon_source = QtWidgets.QMessageBox()
+    icon_source.setIcon(QtWidgets.QMessageBox.Warning)
     warning_icon = QtWidgets.QLabel(dialog)
-    warning_icon.setPixmap(
-        dialog.style().standardIcon(warning_pixmap).pixmap(32, 32)
-    )
+    warning_icon.setPixmap(icon_source.iconPixmap())
     align_top = getattr(QtCore.Qt, "AlignTop", None)
     if align_top is None:
         align_top = QtCore.Qt.AlignmentFlag.AlignTop

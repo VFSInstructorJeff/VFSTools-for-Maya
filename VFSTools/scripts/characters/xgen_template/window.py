@@ -4,10 +4,13 @@ import ast
 import json
 import os
 import re
+import tempfile
 import time
 
 import maya.cmds as cmds
 
+from characters.baking import maya_bake_bridge
+from characters.baking.texture_viewer import show_texture_viewer
 from characters.xgen_template.apply import apply_template, clean_start
 from characters.xgen_template.arnold_render import (
     apply_arnold_render_settings,
@@ -15,6 +18,7 @@ from characters.xgen_template.arnold_render import (
     render_opacity_map,
     validate_color_variation_setup,
     validate_opacity_setup,
+    write_exr_preview,
 )
 from characters.xgen_template.constants import (
     APPLY_ROW_COLOR,
@@ -54,10 +58,7 @@ from characters.xgen_template.constants import (
     NORMAL_BAKE_OUTPUT_FILENAME,
     NORMAL_BAKE_RESOLUTION_OPTIONS,
     NORMAL_BAKE_SAMPLING_OPTIONS,
-    NORMAL_BAKE_SEARCH_OFFSET_PERCENT,
     NORMAL_BAKE_TARGET_GROUP_NAME,
-    NORMAL_BAKE_TARGET_NAMES,
-    NORMAL_BAKE_UV_SET,
     OPTION_VAR_RENDER_ESTIMATE_HISTORY,
     OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
     OPTION_VAR_RENDER_FOLDER,
@@ -132,6 +133,7 @@ from characters.xgen_template.prefs import (
 )
 from characters.xgen_template.render_monitor import (
     ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT,
+    GPU_BAKE_FIRST_RUN_SECONDS,
     RenderProgressMonitor,
     append_estimate_sample,
     arnold_render_work_units,
@@ -508,66 +510,17 @@ def _mesh_shapes_under_group(group_path):
     ]
 
 
-def _resolve_normal_map_target(low_group_name=None):
-    low_group_name = low_group_name or NORMAL_BAKE_TARGET_GROUP_NAME
-    if low_group_name == SELECT_GROUP_LABEL:
+def _selected_low_group():
+    """Return the group with the meshes that receive the normal map."""
+    low_group_name = cmds.optionMenu(MENU_LOW_GROUP, query=True, value=True)
+    if not low_group_name or low_group_name == SELECT_GROUP_LABEL:
         raise RuntimeError("Select the Outliner group containing BAKE_NM_LOW.")
     low_group = _scene_transform_named(low_group_name)
-    target_shapes = []
-    target_transforms = set()
-    for shape in _mesh_shapes_under_group(low_group):
-        parents = cmds.listRelatives(shape, parent=True, fullPath=True) or []
-        if not parents:
-            continue
-        leaf_name = _node_leaf_name(parents[0])
-        if leaf_name in NORMAL_BAKE_TARGET_NAMES:
-            target_shapes.append(shape)
-            target_transforms.add(parents[0])
-
-    if len(target_transforms) != 1 or len(target_shapes) != 1:
+    if not _mesh_shapes_under_group(low_group):
         raise RuntimeError(
-            "Expected one target mesh named '{}' or '{}' under '{}'; found {}.".format(
-                NORMAL_BAKE_TARGET_NAMES[0],
-                NORMAL_BAKE_TARGET_NAMES[1],
-                NORMAL_BAKE_TARGET_GROUP_NAME,
-                len(target_shapes),
-            )
+            "No meshes were found under '{}'.".format(low_group_name)
         )
-
-    target_shape = target_shapes[0]
-    uv_sets = cmds.polyUVSet(
-        target_shape, query=True, allUVSets=True
-    ) or []
-    if NORMAL_BAKE_UV_SET not in uv_sets:
-        raise RuntimeError(
-            "Target mesh '{}' must have the '{}' UV set.".format(
-                NORMAL_BAKE_TARGET_NAMES[0], NORMAL_BAKE_UV_SET
-            )
-        )
-    return next(iter(target_transforms)), target_shape
-
-
-def _normal_map_search_cage(target_shape):
-    connections = cmds.listConnections(
-        target_shape + ".message",
-        source=False,
-        destination=True,
-        plugs=True,
-    ) or []
-    cages = sorted(
-        {
-            connection.rsplit(".", 1)[0]
-            for connection in connections
-            if connection.endswith(".surfaceSamplingEnvelope")
-        }
-    )
-    if len(cages) > 1:
-        raise RuntimeError(
-            "Target mesh '{}' has multiple Transfer Maps search envelopes.".format(
-                target_shape
-            )
-        )
-    return cages[0] if cages else ""
+    return low_group
 
 
 def _next_incremented_output_path(folder_path, filename, texture_label):
@@ -1224,51 +1177,6 @@ def _mesh_transforms_under_group(group_path):
     return sorted(transforms)
 
 
-def _unhide_normal_map_source_plane(source_group):
-    source_name = "BAKE_NM_UV_PLANE2"
-    descendants = cmds.listRelatives(
-        source_group,
-        allDescendents=True,
-        type="transform",
-        fullPath=True,
-    ) or []
-    matches = [
-        node for node in descendants if _node_leaf_name(node) == source_name
-    ]
-    if len(matches) != 1:
-        raise RuntimeError(
-            "Expected one '{}' transform under '{}'; found {}.".format(
-                source_name,
-                _node_leaf_name(source_group),
-                len(matches),
-            )
-        )
-
-    source_transform = matches[0]
-    if not cmds.getAttr(source_transform + ".visibility"):
-        cmds.setAttr(source_transform + ".visibility", True)
-        cmds.refresh(force=True)
-    return source_transform
-
-
-def _normal_map_search_offset(target_shape):
-    import maya.mel as mel
-
-    mel.eval('source "performSurfaceSampling.mel"')
-    radius = float(
-        mel.eval(
-            "surfaceSamplingBoundingRadius({})".format(json.dumps(target_shape))
-        )
-    )
-    if radius <= 0:
-        raise RuntimeError(
-            "Could not determine a valid search envelope for '{}'.".format(
-                target_shape
-            )
-        )
-    return radius * NORMAL_BAKE_SEARCH_OFFSET_PERCENT / 100.0
-
-
 def _selected_normal_map_settings():
     resolution_option = cmds.optionMenu(
         MENU_RENDER_SIZE, query=True, value=True
@@ -1281,7 +1189,7 @@ def _selected_normal_map_settings():
     )
     sampling_levels = dict(NORMAL_BAKE_SAMPLING_OPTIONS)
     if sampling_option not in sampling_levels:
-        raise RuntimeError("Select a valid normal-map sampling quality.")
+        raise RuntimeError("Select a valid normal-map antialiasing setting.")
 
     return int(resolution_option), sampling_levels[sampling_option], sampling_option
 
@@ -1344,6 +1252,32 @@ def _finish_if_render_canceled(monitor, bake_seconds, render_seconds):
     return True
 
 
+def _show_rendered_textures(rendered_textures):
+    """Open the tabbed viewer with a tab for each finished render."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="vfs_preview_") as preview_folder:
+            entries = []
+            for label, output_path in rendered_textures:
+                entry = [label, output_path]
+                if output_path.lower().endswith(".exr"):
+                    preview_path = os.path.join(
+                        preview_folder, "{}.png".format(len(entries))
+                    )
+                    try:
+                        write_exr_preview(output_path, preview_path)
+                        entry.append(preview_path)
+                    except (OSError, RuntimeError) as error:
+                        cmds.warning("[X-Gen Template Tool] {}".format(error))
+                entries.append(entry)
+            show_texture_viewer(entries)
+    except Exception as error:
+        cmds.warning(
+            "[X-Gen Template Tool] Could not open the texture viewer: {}".format(
+                error
+            )
+        )
+
+
 def _render_textures_from_window(*_):
     geometry_created = False
     normal_map_created = False
@@ -1382,21 +1316,11 @@ def _render_textures_from_window(*_):
             raise RuntimeError("Select a valid render size.")
         render_size = int(render_size_option)
         if render_normal_map:
-            resolution, supersampling, sampling_quality = (
+            resolution, antialiasing, antialiasing_label = (
                 _selected_normal_map_settings()
             )
-        else:
-            resolution = None
-            supersampling = None
-            sampling_quality = None
-
-        if render_normal_map:
-            low_group_selection = cmds.optionMenu(
-                MENU_LOW_GROUP, query=True, value=True
-            )
-            target_transform, target_shape = _resolve_normal_map_target(
-                low_group_selection
-            )
+            low_group = _selected_low_group()
+            baker_python = maya_bake_bridge.require_baker()
 
         if render_color_variation_enabled:
             color_arnold_resolution, color_camera_aa = render_size, 6
@@ -1450,11 +1374,11 @@ def _render_textures_from_window(*_):
             monitor_stages.append(
                 {
                     "key": "normal",
-                    "label": "NORMAL MAP (transfer maps)",
+                    "label": "NORMAL MAP (gpu baker)",
                     "settings": "{} \u00d7 {} / {}".format(
                         resolution,
                         resolution,
-                        "Transfer Maps sampling",
+                        "Antialiasing {}".format(antialiasing_label),
                     ),
                 }
             )
@@ -1493,8 +1417,6 @@ def _render_textures_from_window(*_):
             arnold_render_seconds,
         ):
             return
-        if render_normal_map:
-            _unhide_normal_map_source_plane(source_group)
         if convert_to_geometry:
             monitor.start_conversion()
             curves_group_selection = cmds.optionMenu(
@@ -1551,12 +1473,14 @@ def _render_textures_from_window(*_):
         if render_normal_map:
             normal_work_units = normal_map_work_units(
                 resolution,
-                supersampling,
+                antialiasing,
                 source_face_count,
             )
+            normal_estimate_history = _read_render_estimate_history()
             stage_estimates["normal"] = estimate_duration_seconds(
                 normal_work_units,
-                _read_render_estimate_history(),
+                normal_estimate_history,
+                GPU_BAKE_FIRST_RUN_SECONDS / normal_work_units,
             )
         if render_color_variation_enabled or render_opacity_enabled:
             arnold_estimate_history = _read_render_estimate_history(
@@ -1598,85 +1522,43 @@ def _render_textures_from_window(*_):
             return
 
         if render_normal_map:
-            search_offset = _normal_map_search_offset(target_shape)
-            search_cage = _normal_map_search_cage(target_shape)
-            _unhide_normal_map_source_plane(source_group)
-            work_units = normal_map_work_units(
-                resolution,
-                supersampling,
-                source_face_count,
-            )
-            estimate_history = _read_render_estimate_history()
-            estimated_seconds, estimate_confidence = estimate_duration_seconds(
-                work_units,
-                estimate_history,
-            )
-            output_before = (
-                os.stat(normal_output_path)
-                if os.path.isfile(normal_output_path)
-                else None
-            )
-            monitor.start_texture(
-                "normal",
-                estimated_seconds,
-                estimate_confidence,
-            )
+            monitor.start_texture("normal", *stage_estimates["normal"])
             bake_started = time.perf_counter()
             cmds.waitCursor(state=True)
             try:
-                cmds.surfaceSampler(
-                    target=target_transform,
-                    source=source_meshes,
-                    uvSet=NORMAL_BAKE_UV_SET,
-                    searchOffset=search_offset,
-                    maxSearchDistance=0.0,
-                    searchCage=search_cage,
-                    mapOutput="normal",
-                    mapWidth=resolution,
-                    mapHeight=resolution,
-                    max=1.0,
-                    mapSpace="tangent",
-                    mapMaterials=True,
-                    shadows=False,
-                    filename=os.path.splitext(normal_output_path)[0],
-                    fileFormat="tif",
-                    ignoreTransforms=False,
-                    superSampling=supersampling,
-                    filterType=2,
-                    filterSize=1.0,
-                    overscan=2,
-                    searchMethod=0,
-                    useGeometryNormals=False,
-                    ignoreMirroredFaces=False,
-                    flipU=False,
-                    flipV=False,
+                baked = maya_bake_bridge.bake_groups(
+                    baker_python,
+                    source_group,
+                    low_group,
+                    normal_output_path,
+                    resolution,
+                    antialiasing,
+                    monitor.is_cancel_requested,
                 )
             finally:
                 cmds.waitCursor(state=False)
                 bake_seconds = time.perf_counter() - bake_started
 
+            if not baked:
+                _finish_if_render_canceled(
+                    monitor,
+                    bake_seconds,
+                    arnold_render_seconds,
+                )
+                return
             if (
                 not os.path.isfile(normal_output_path)
                 or os.path.getsize(normal_output_path) == 0
             ):
                 raise RuntimeError(
-                    "Maya did not create the normal map at '{}'.".format(
+                    "The GPU baker did not create the normal map at '{}'.".format(
                         normal_output_path
                     )
                 )
-            if output_before:
-                output_after = os.stat(normal_output_path)
-                if (
-                    output_after.st_size == output_before.st_size
-                    and output_after.st_mtime_ns == output_before.st_mtime_ns
-                ):
-                    raise RuntimeError(
-                        "Maya did not update the existing normal map at '{}'.".format(
-                            normal_output_path
-                        )
-                    )
 
-            _record_render_estimate(work_units, bake_seconds, estimate_history)
+            _record_render_estimate(
+                normal_work_units, bake_seconds, normal_estimate_history
+            )
             normal_map_created = True
             if _finish_if_render_canceled(
                 monitor,
@@ -1837,12 +1719,16 @@ def _render_textures_from_window(*_):
             monitor.complete_texture("opacity")
 
         completed_outputs = []
+        rendered_textures = []
         if render_normal_map:
             completed_outputs.append("normal map")
+            rendered_textures.append(("Normal Map", normal_output_path))
         if render_color_variation_enabled:
             completed_outputs.append("color variation")
+            rendered_textures.append(("Color Variation", color_output_path))
         if render_opacity_enabled:
             completed_outputs.append("opacity map")
+            rendered_textures.append(("Opacity Map", opacity_output_path))
         try:
             monitor.finish(
                 True,
@@ -1858,6 +1744,7 @@ def _render_textures_from_window(*_):
         show_completion_message(
             "Rendered {}.".format(" and ".join(completed_outputs))
         )
+        _show_rendered_textures(rendered_textures)
     except Exception as error:
         canceled_by_user = (
             monitor is not None and monitor.is_cancel_requested()
@@ -1975,8 +1862,6 @@ def _choose_render_folder(*_):
 
 
 def _install_plugins_from_window(*_):
-    from characters.baking import maya_bake_bridge
-
     maya_bake_bridge.install_plugins()
 
 
@@ -2461,7 +2346,7 @@ def build_ui():
         _tooltip(
             235,
             "<b><i>Installs</i></b> the Python packages the<br>"
-            "<b><i>GPU Normal Bake</i></b> needs.",
+            "<b><i>GPU Baker</i></b> needs for the Normal Map.",
             "Only needed <b><i>once per computer</i></b>.<br>"
             "Progress shows in a PowerShell window.",
         ),
@@ -2540,8 +2425,8 @@ def build_ui():
         refresh_sampling_quality_menu,
         _tooltip(
             235,
-            "<b><i>Choose</i></b> Transfer Maps<br>"
-            "<b><i>Supersampling Quality</i></b> from Preview to High.<br>"
+            "<b><i>Choose</i></b> the GPU Baker<br>"
+            "<b><i>Antialiasing</i></b> from Preview to High.<br>"
             "This setting only affects Normal Map creation.",
         ),
     )
@@ -2562,7 +2447,7 @@ def build_ui():
             235,
             "<b><i>Choose</i></b> the square output<br>"
             "<b><i>Render Size</i></b> from 256 to 4096.<br>"
-            "This sets the size for Transfer Maps and Arnold.",
+            "This sets the size for the GPU Baker and Arnold.",
         ),
     )
     cmds.setParent("..")
@@ -2631,7 +2516,7 @@ def build_ui():
             "either texture is selected.<br>"
             "<b><i>Step 1: Normal Map</i></b> Bake from<br>"
             "<b><i>BAKE_NM_HIGH</i></b> onto <b><i>BAKE_NM_LOW</i></b><br>"
-            "using the render size and Transfer Maps quality controls.<br>"
+            "using the render size and GPU Baker antialiasing.<br>"
             "<b><i>Step 2: Color Variation</i></b> Assign the<br>"
             "color-variation material, hide the bake plane,<br>"
             "and render an Arnold EXR with the configured<br>"

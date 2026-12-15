@@ -87,16 +87,14 @@ GENERATION_GROUP_NAME = "GENERATION_BASES"
 GUIDE_GROUP_NAME = "GUIDE_CURVES"
 GEO_GROUP_NAME = "BAKE_NM_HIGH"
 NORMAL_BAKE_TARGET_GROUP_NAME = "BAKE_NM_LOW"
-NORMAL_BAKE_TARGET_NAMES = ("BAKE_NM_UV_PLANE", "BAKE_NM_UV_PLANES")
-NORMAL_BAKE_UV_SET = "map1"
 NORMAL_BAKE_OUTPUT_FILENAME = "SF6_NRRC_NormalDX.tif"
-NORMAL_BAKE_SEARCH_OFFSET_PERCENT = 34.6
 NORMAL_BAKE_RESOLUTION_OPTIONS = ("256", "512", "1024", "2048", "4096")
+# GPU Baker antialiasing: label, and the sample grid traced per pixel.
 NORMAL_BAKE_SAMPLING_OPTIONS = (
-    ("Preview (1x1)", 0),
-    ("Low (2x2)", 1),
-    ("Medium (4x4)", 2),
-    ("High (8x8)", 3),
+    ("Preview (1x1)", 1),
+    ("Low (2x2)", 2),
+    ("Medium (4x4)", 4),
+    ("High (8x8)", 8),
 )
 NORMAL_BAKE_DEFAULT_RESOLUTION = "512"
 NORMAL_BAKE_DEFAULT_SAMPLING = "Preview (1x1)"
@@ -133,7 +131,7 @@ OPTION_VAR_GEO_GROUP = "xGenTools_GeoGroup"
 OPTION_VAR_RENDER_FOLDER = "xGenTools_RenderFolder"
 OPTION_VAR_RENDER_SIZE = "xGenTools_RenderSize"
 OPTION_VAR_SAMPLING_QUALITY = "xGenTools_SamplingQuality"
-OPTION_VAR_RENDER_ESTIMATE_HISTORY = "xGenTools_RenderEstimateHistory"
+OPTION_VAR_RENDER_ESTIMATE_HISTORY = "xGenTools_GpuBakeEstimateHistory"
 OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY = "xGenTools_ArnoldRenderEstimateHistory"
 OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
 

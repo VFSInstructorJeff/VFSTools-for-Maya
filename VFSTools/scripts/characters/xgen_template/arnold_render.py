@@ -35,11 +35,6 @@ def apply_arnold_render_settings(resolution):
     return resolution, 6
 
 
-def apply_arnold_quality_settings(_quality):
-    """Compatibility callback: Transfer Maps quality never changes Arnold."""
-    return None
-
-
 def _ensure_arnold_options():
     if not cmds.pluginInfo("mtoa", query=True, loaded=True):
         cmds.loadPlugin("mtoa", quiet=True)
@@ -355,7 +350,7 @@ def render_opacity_map(output_path, resolution):
     return output_path
 
 
-def _extract_rgb_aov(source_path, output_path, aov_name, alpha_channel=None):
+def _find_oiiotool(purpose):
     plugin_path = cmds.pluginInfo("mtoa", query=True, path=True)
     plugin_directory = os.path.dirname(os.path.dirname(plugin_path))
     oiiotool = os.path.join(plugin_directory, "bin", "oiiotool.exe")
@@ -363,10 +358,39 @@ def _extract_rgb_aov(source_path, output_path, aov_name, alpha_channel=None):
         oiiotool = shutil.which("oiiotool")
     if not oiiotool:
         raise RuntimeError(
-            "Could not find Arnold's oiiotool.exe to extract the "
-            "'{}' AOV.".format(aov_name)
+            "Could not find Arnold's oiiotool.exe to {}.".format(purpose)
+        )
+    return oiiotool
+
+
+def write_exr_preview(exr_path, png_path):
+    """Save an EXR's RGB as an 8-bit PNG, because Qt cannot display EXR files."""
+    result = subprocess.run(
+        [
+            _find_oiiotool("preview an EXR"),
+            exr_path,
+            "--ch",
+            "R,G,B",
+            "-d",
+            "uint8",
+            "-o",
+            png_path,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if result.returncode or not os.path.isfile(png_path):
+        raise RuntimeError(
+            "Could not create a preview of '{}': {}".format(
+                exr_path, result.stdout.strip()
+            )
         )
 
+
+def _extract_rgb_aov(source_path, output_path, aov_name, alpha_channel=None):
+    oiiotool = _find_oiiotool("extract the '{}' AOV".format(aov_name))
     source_channels = _read_exr_channels(oiiotool, source_path)
     required_channels = {
         "{}.R".format(aov_name),

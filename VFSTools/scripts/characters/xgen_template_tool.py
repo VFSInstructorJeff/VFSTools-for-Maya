@@ -29,14 +29,14 @@ opaque alpha channel, so the black background is not transparent. This ensures
 the ColorVariation texture is displayed when opening the EXR without applying
 a color-management output transform.
 Square normal-map resolution options
-are 256, 512, 1024, 2048, and 4096; sampling options are Preview (1x1), Low
+are 256, 512, 1024, 2048, and 4096; antialiasing options are Preview (1x1), Low
 (2x2), Medium (4x4), and High (8x8). The defaults are 512 and Preview (1x1).
-Those quality options also set Arnold's square image size to 256, 1024, 2048,
-or 4096; Camera AA is 6 for every quality. Maya's native surfaceSampler writes
-an 8-bit/channel TIFF; both outputs go to the saved render location and
-existing files require confirmation. A floating monitor shows elapsed time and
-separate approximate countdowns for baking and Arnold rendering; successful
-timings improve later estimates.
+Arnold renders at the same size; its Camera AA is always 6. The GPU baker
+(``characters.baking``) writes a 16-bit/channel TIFF. Outputs go to the saved
+render location under a new numbered name each time. A floating monitor shows
+elapsed time and separate approximate countdowns for baking and Arnold
+rendering; successful timings improve later estimates. When the renders finish,
+the monitor closes and a tabbed viewer opens to inspect them.
 """
 
 from characters.xgen_template.apply import apply_template, clean_start

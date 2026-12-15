@@ -10,20 +10,24 @@ import time
 from datetime import datetime
 
 
-_INITIAL_SECONDS_PER_WORK_UNIT = 5.0
+# One GPU bake of the template took 2:21, at both 256 and 1024.
+GPU_BAKE_FIRST_RUN_SECONDS = 141.0
 ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT = 67.0
 _MAX_ESTIMATE_SAMPLES = 12
 
 
-def normal_map_work_units(resolution, supersampling, source_face_count):
-    """Estimate relative bake cost from pixels, supersampling, and source geometry."""
-    if resolution <= 0 or supersampling < 0 or source_face_count < 0:
+def normal_map_work_units(resolution, antialiasing, source_face_count):
+    """Estimate relative GPU bake cost.
+
+    Exporting and loading the geometry takes most of the time at any size. The
+    traced samples add a small, assumed share that grows with antialiasing.
+    """
+    if resolution <= 0 or antialiasing < 1 or source_face_count < 0:
         raise ValueError("Normal-map estimate inputs must be non-negative.")
 
-    pixel_scale = (float(resolution) / 512.0) ** 2
-    sample_scale = 4.0 ** supersampling
+    traced_samples = (float(resolution) / 4096.0 * antialiasing) ** 2
     geometry_scale = max(float(source_face_count), 100000.0) / 100000.0
-    return pixel_scale * sample_scale * geometry_scale
+    return geometry_scale * (1.0 + 0.03 * traced_samples)
 
 
 def arnold_render_work_units(resolution, camera_aa, source_face_count):
@@ -40,7 +44,7 @@ def arnold_render_work_units(resolution, camera_aa, source_face_count):
 def estimate_duration_seconds(
     work_units,
     samples,
-    initial_seconds_per_work_unit=_INITIAL_SECONDS_PER_WORK_UNIT,
+    initial_seconds_per_work_unit,
 ):
     if work_units <= 0:
         raise ValueError("Render work units must be greater than zero.")
@@ -539,25 +543,6 @@ def _monitor_main(state_path, ready_path):
             layout.addWidget(self._separator())
             layout.addWidget(self.overall_time_label)
             self.note_label.setVisible(False)
-            button_row = QtWidgets.QHBoxLayout()
-            button_row.addStretch(1)
-            self.completed_button = QtWidgets.QPushButton("DONE")
-            self.completed_button.setEnabled(False)
-            self.completed_button.setStyleSheet(
-                "QPushButton { background-color: rgb(92, 143, 94); "
-                "color: white; border: 1px solid rgb(66, 105, 68); "
-                "padding: 6px 26px; }"
-                "QPushButton:hover:enabled { "
-                "background-color: rgb(69, 143, 71); }"
-                "QPushButton:pressed { "
-                "background-color: rgb(34, 58, 36); }"
-                "QPushButton:disabled { background-color: rgb(62, 62, 62); "
-                "color: rgb(170, 170, 170); border-color: rgb(78, 78, 78); }"
-            )
-            self.completed_button.clicked.connect(self.close)
-            button_row.addWidget(self.completed_button)
-            button_row.addStretch(1)
-            layout.addLayout(button_row)
             self.terminal = None
             self.parent_pid = None
             self.timer = QtCore.QTimer(self)
@@ -778,32 +763,15 @@ def _monitor_main(state_path, ready_path):
                 if widgets:
                     self._update_section(widgets, stage, now, status)
 
-            if status == "complete":
-                self.note_label.setText(
-                    "Render complete. Close this window when done."
-                )
-            elif status == "failed":
-                self.note_label.setText(
-                    "Render failed. Close this window when done."
-                )
-            elif status == "canceled":
-                self.note_label.setText(
-                    "Render canceled. Close this window when done."
-                )
-            else:
-                if not os.path.isfile(state_path + ".cancel"):
-                    self.note_label.setText("Countdowns are approximate.")
+            if not os.path.isfile(state_path + ".cancel"):
+                self.note_label.setText("Countdowns are approximate.")
 
-            if status in ("complete", "failed", "canceled"):
-                if self.terminal != status:
-                    self.terminal = status
-                    self.completed_button.setEnabled(True)
-                if self.parent_pid and not _parent_process_exists(
-                    self.parent_pid
-                ):
-                    self.close()
-                return
-            if self.parent_pid and not _parent_process_exists(self.parent_pid):
+            # Close by itself: Maya shows the renders, or why they stopped.
+            maya_closed = self.parent_pid and not _parent_process_exists(
+                self.parent_pid
+            )
+            if status in ("complete", "failed", "canceled") or maya_closed:
+                self.terminal = status
                 self.close()
 
         def closeEvent(self, event):
@@ -812,6 +780,8 @@ def _monitor_main(state_path, ready_path):
             else:
                 self.timer.stop()
                 event.accept()
+                # Qt does not quit on its own when a Tool window closes.
+                QtWidgets.QApplication.quit()
 
     application = QtWidgets.QApplication.instance()
     if application is None:
@@ -832,14 +802,11 @@ def main(arguments):
     if len(arguments) != 3:
         raise RuntimeError("Expected render monitor state, ready, and log paths.")
     result = _monitor_main(arguments[0], arguments[1])
-    for stream in (sys.stdout, sys.stderr):
-        if stream is not None:
-            try:
-                stream.flush()
-                stream.close()
-            except (OSError, ValueError):
-                pass
-    _remove_temporary_files(arguments)
+    # This process's output goes to the log, so let go of it before deleting it.
+    null_output = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(null_output, 1)
+    os.dup2(null_output, 2)
+    _remove_temporary_files(arguments + [arguments[0] + ".cancel"])
     return result
 
 

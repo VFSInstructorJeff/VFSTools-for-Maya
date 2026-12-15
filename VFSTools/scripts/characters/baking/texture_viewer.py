@@ -35,25 +35,27 @@ def show_texture_viewer(textures, title="Render Textures"):
     """Display a floating tabbed window for inspecting one or more rendered textures.
 
     Args:
-        textures: Sequence of ``(tab_label, image_path)`` pairs.
+        textures: Sequence of ``(tab_label, image_path)`` pairs. Add a third
+            item to display another file in its place, such as a PNG copy of an
+            EXR, which Qt cannot read. It is only needed during this call.
         title: Window title.
     """
     global _VIEWER_INSTANCE
     QtCore, QtGui, QtWidgets, _, is_valid = _load_qt()
 
     entries = [
-        (str(label), str(path))
-        for label, path in (textures or [])
-        if path and os.path.isfile(path)
+        (str(entry[0]), str(entry[1]), str(entry[-1]))
+        for entry in (textures or [])
+        if entry[1] and os.path.isfile(entry[1])
     ]
     if not entries:
         return None
 
     class _TextureCanvas(QtWidgets.QWidget):
-        def __init__(self, image_path, parent=None):
+        def __init__(self, image_path, display_path, parent=None):
             super(_TextureCanvas, self).__init__(parent)
             self._image_path = image_path
-            self._pixmap = QtGui.QPixmap(image_path)
+            self._pixmap = QtGui.QPixmap(display_path)
             self._reduced = None
             self._zoom = 1.0
             self._fit = True
@@ -330,8 +332,9 @@ def show_texture_viewer(textures, title="Render Textures"):
                 self._tabs.removeTab(0)
                 if widget is not None:
                     widget.deleteLater()
-            for label, image_path in items:
-                self._tabs.addTab(_TextureCanvas(image_path, self._tabs), label)
+            for label, image_path, display_path in items:
+                canvas = _TextureCanvas(image_path, display_path, self._tabs)
+                self._tabs.addTab(canvas, label)
 
     if _VIEWER_INSTANCE is not None and is_valid(_VIEWER_INSTANCE):
         viewer = _VIEWER_INSTANCE

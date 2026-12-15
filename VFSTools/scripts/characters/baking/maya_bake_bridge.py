@@ -7,6 +7,7 @@ VFS_GPU_BAKER_PYTHON to an explicit Python executable when needed.
 """
 
 import os
+import queue
 import shutil
 import subprocess
 import tempfile
@@ -22,22 +23,10 @@ RAY_DISTANCE_FIELD = "vfsGpuBakerRayDistance"
 FLIP_GREEN_CHECKBOX = "vfsGpuBakerFlipGreen"
 BAKE_BUTTON = "vfsGpuBakerRun"
 
-ANTIALIASING_WINDOW = "vfsGpuBakerAntialiasingWindow"
-ANTIALIASING_MENU = "vfsGpuBakerAntialiasing"
-ANTIALIASING_BAKE_BUTTON = "vfsGpuBakerAntialiasingRun"
-OPTION_VAR_ANTIALIASING = "vfsGpuBaker_Antialiasing"
-ANTIALIASING_OPTIONS = (
-    ("Preview 1x1", 1),
-    ("Low 2x2", 2),
-    ("Medium 4x4", 4),
-    ("High 8x8", 8),
-)
-
 DEPENDENCY_CHECK = "import cv2, moderngl, glcontext, numpy, trimesh; from PIL import Image"
 
-# The shelf button reloads this module, so keep track of work already running.
-_ACTIVE_JOB = globals().get("_ACTIVE_JOB")
-_ACTIVE_INSTALL = globals().get("_ACTIVE_INSTALL")
+_ACTIVE_JOB = None
+_ACTIVE_INSTALL = None
 
 
 def _baker_path():
@@ -73,6 +62,7 @@ def _check_baker_dependencies(python_command):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         universal_newlines=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
     )
     if check.returncode == 0:
         return
@@ -237,7 +227,7 @@ def _export_group_obj(transform, output_path, exclude_names=()):
     except RuntimeError as error:
         raise RuntimeError("Maya's OBJ export plug-in could not be loaded: {}".format(error))
 
-    mesh_transforms = []
+    export_nodes = []
     for shape in cmds.listRelatives(
         transform, allDescendents=True, type="mesh", noIntermediate=True, fullPath=True
     ) or []:
@@ -248,14 +238,28 @@ def _export_group_obj(transform, output_path, exclude_names=()):
         leaf_name = parent.rsplit("|", 1)[-1]
         if leaf_name in exclude_names:
             continue
-        if parent not in mesh_transforms:
-            mesh_transforms.append(parent)
-    if not mesh_transforms:
+        siblings = cmds.listRelatives(
+            parent, shapes=True, type="mesh", noIntermediate=True, fullPath=True
+        )
+        # Transfer Maps left its search cage in older scenes, as an extra shape.
+        cages = [
+            sibling
+            for sibling in siblings
+            if cmds.attributeQuery(
+                "surfaceSamplingEnvelope", node=sibling, exists=True
+            )
+        ]
+        if shape in cages:
+            continue
+        node = shape if cages else parent
+        if node not in export_nodes:
+            export_nodes.append(node)
+    if not export_nodes:
         raise RuntimeError("The '{}' group contains no polygon meshes.".format(transform))
 
     previous_selection = cmds.ls(selection=True, long=True) or []
     try:
-        cmds.select(mesh_transforms, replace=True)
+        cmds.select(export_nodes, replace=True)
         cmds.file(
             output_path,
             force=True,
@@ -304,7 +308,6 @@ def _finish_job(return_code, output_path, temp_folder):
             cmds.button(BAKE_BUTTON, edit=True, enable=True, label="Bake Normal Map")
     shutil.rmtree(temp_folder, ignore_errors=True)
     _ACTIVE_JOB = None
-    _refresh_antialiasing_bake_button()
 
 
 def _launch_worker(command, output_path, temp_folder):
@@ -419,42 +422,29 @@ def _start_bake(*_):
         _show_error("GPU Normal Baker", str(error))
 
 
-def bake_scene_groups_256(*_, antialiasing=1):
-    """Bake BAKE_NM_HIGH onto BAKE_NM_LOW using the saved XGen path.
+def require_baker():
+    """Return the baker's Python command, or raise if it is not ready to bake."""
+    python_command = _system_python_command()
+    _check_baker_dependencies(python_command)
+    return python_command
 
-    ``antialiasing`` is the sample grid per pixel: 1, 2, 4 or 8.
+
+def bake_groups(
+    python_command,
+    high_group,
+    low_group,
+    output_path,
+    resolution,
+    antialiasing,
+    is_canceled,
+):
+    """Bake one group onto another and wait for the result.
+
+    ``antialiasing`` is the sample grid per pixel: 1, 2, 4 or 8. Returns False
+    if ``is_canceled`` became true before the bake finished.
     """
-    global _ACTIVE_JOB
-    if _ACTIVE_JOB is not None:
-        cmds.warning("[GPU Normal Baker] A bake is already running.")
-        return
-
-    temp_folder = None
+    temp_folder = tempfile.mkdtemp(prefix="vfs_gpu_bake_")
     try:
-        high_group = _named_mesh_group("BAKE_NM_HIGH")
-        low_group = _named_mesh_group("BAKE_NM_LOW")
-        python_command = _system_python_command()
-        _check_baker_dependencies(python_command)
-        baker = _baker_path()
-        if not os.path.isfile(baker):
-            raise RuntimeError("Could not find gpu_baker.py: {}".format(baker))
-
-        # Reuse the XGen Template Tool's remembered output folder and naming/versioning.
-        from characters.xgen_template.constants import NORMAL_BAKE_OUTPUT_FILENAME
-        from characters.xgen_template.prefs import read_option_var_string
-        from characters.xgen_template.constants import OPTION_VAR_RENDER_FOLDER
-        from characters.xgen_template.window import _next_incremented_output_path
-
-        output_folder = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
-        if not output_folder or not os.path.isdir(output_folder):
-            raise RuntimeError(
-                "Set an existing output folder in the X-Gen Template Tool before using this shelf button."
-            )
-        output_path = _next_incremented_output_path(
-            output_folder, NORMAL_BAKE_OUTPUT_FILENAME, "normal-map"
-        )
-
-        temp_folder = tempfile.mkdtemp(prefix="vfs_gpu_bake_256_")
         high_obj = os.path.join(temp_folder, "high.obj")
         low_obj = os.path.join(temp_folder, "low.obj")
         _export_group_obj(
@@ -469,11 +459,11 @@ def bake_scene_groups_256(*_, antialiasing=1):
         _export_group_obj(low_group, low_obj)
 
         command = python_command + [
-            baker,
+            _baker_path(),
             "--high", high_obj,
             "--low", low_obj,
             "--out", output_path,
-            "--res", "4096",
+            "--res", str(resolution),
             "--ray_dist", "10.0",
             "--u_max", "0.5",
             "--padding", "0",
@@ -481,76 +471,67 @@ def bake_scene_groups_256(*_, antialiasing=1):
             "--flip_y",
         ]
         print(
-            "[GPU Normal Baker] Starting 4096 bake ({0}x{0} antialiasing, left 50% UV remapped to full output, no dilation, 10.0 ray distance): high='{1}', low='{2}', output='{3}'.".format(
-                antialiasing, high_group, low_group, output_path
+            "[GPU Normal Baker] Starting {0} x {0} bake ({1}x{1} antialiasing): "
+            "high='{2}', low='{3}', output='{4}'.".format(
+                resolution, antialiasing, high_group, low_group, output_path
             )
         )
-        _launch_worker(command, output_path, temp_folder)
-    except Exception as error:
-        if temp_folder:
-            shutil.rmtree(temp_folder, ignore_errors=True)
-        _show_error("GPU Normal Baker", str(error))
+        return _run_baker(command, is_canceled)
+    finally:
+        shutil.rmtree(temp_folder, ignore_errors=True)
 
 
-def _save_antialiasing_selection(*_):
-    label = cmds.optionMenu(ANTIALIASING_MENU, query=True, value=True)
-    cmds.optionVar(stringValue=(OPTION_VAR_ANTIALIASING, label))
-
-
-def _refresh_antialiasing_bake_button():
-    if not cmds.window(ANTIALIASING_WINDOW, exists=True):
-        return
-    baking = _ACTIVE_JOB is not None
-    cmds.button(
-        ANTIALIASING_BAKE_BUTTON,
-        edit=True,
-        enable=not baking,
-        label="Baking..." if baking else "Bake Normal Map",
+def _run_baker(command, is_canceled):
+    """Run the baker, echoing its output. Returns False if it was canceled."""
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        bufsize=1,
+        cwd=os.path.dirname(_baker_path()),
+        creationflags=subprocess.CREATE_NO_WINDOW,
     )
+    lines = queue.Queue()
 
+    def read_output():
+        for line in process.stdout:
+            lines.put(line)
+        lines.put(None)
 
-def _bake_with_selected_antialiasing(*_):
-    label = cmds.optionMenu(ANTIALIASING_MENU, query=True, value=True)
-    bake_scene_groups_256(antialiasing=dict(ANTIALIASING_OPTIONS)[label])
-    _refresh_antialiasing_bake_button()
+    threading.Thread(target=read_output, name="VFS-GPUBaker", daemon=True).start()
 
+    last_line = ""
+    error_line = ""
+    while True:
+        if is_canceled():
+            # The Python launcher may run the baker as a child, so end both.
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            process.wait()
+            return False
+        try:
+            line = lines.get(timeout=0.2)
+        except queue.Empty:
+            continue
+        if line is None:
+            break
+        _write_script_editor_line(line)
+        last_line = line.strip() or last_line
+        if line.startswith("GPU baker error:"):
+            error_line = line.strip()
 
-def show_antialiasing_window(*_):
-    """Open a floating window to choose the antialiasing and start the bake."""
-    if cmds.window(ANTIALIASING_WINDOW, exists=True):
-        cmds.deleteUI(ANTIALIASING_WINDOW)
-
-    cmds.window(
-        ANTIALIASING_WINDOW,
-        title="GPU Normal Bake",
-        sizeable=False,
-        widthHeight=(300, 92),
-    )
-    cmds.columnLayout(adjustableColumn=True, rowSpacing=7, columnOffset=("both", 10))
-    cmds.separator(style="none", height=3)
-    cmds.rowLayout(numberOfColumns=2, adjustableColumn=2, columnWidth2=(90, 190))
-    cmds.text(label="Antialiasing", align="left")
-    cmds.optionMenu(
-        ANTIALIASING_MENU,
-        annotation="More samples give smoother edges but take longer to bake.",
-        changeCommand=_save_antialiasing_selection,
-    )
-    labels = [label for label, _ in ANTIALIASING_OPTIONS]
-    for label in labels:
-        cmds.menuItem(label=label)
-    saved = cmds.optionVar(query=OPTION_VAR_ANTIALIASING)
-    if saved in labels:
-        cmds.optionMenu(ANTIALIASING_MENU, edit=True, value=saved)
-    cmds.setParent("..")
-    cmds.button(
-        ANTIALIASING_BAKE_BUTTON,
-        label="Bake Normal Map",
-        height=34,
-        command=_bake_with_selected_antialiasing,
-    )
-    _refresh_antialiasing_bake_button()
-    cmds.showWindow(ANTIALIASING_WINDOW)
-    return ANTIALIASING_WINDOW
+    return_code = process.wait()
+    if return_code:
+        raise RuntimeError(
+            error_line
+            or "The GPU baker stopped with code {}. {}".format(return_code, last_line)
+        )
+    return True
 
 
 def show_ui():
