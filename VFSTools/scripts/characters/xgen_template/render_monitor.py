@@ -264,6 +264,17 @@ class RenderProgressMonitor(object):
         stage["finished_at"] = time.time()
         _write_json(self.state_path, self.state)
 
+    def set_stage_estimates(self, estimates):
+        """Store available estimates for selected stages before they start."""
+        for stage in self.state["stages"]:
+            estimate = estimates.get(stage["key"])
+            if estimate is None:
+                continue
+            estimated_seconds, confidence = estimate
+            stage["estimated_seconds"] = int(estimated_seconds)
+            stage["estimate_confidence"] = confidence
+        _write_json(self.state_path, self.state)
+
     def is_cancel_requested(self):
         return os.path.isfile(self.cancel_path)
 
@@ -679,10 +690,48 @@ def _monitor_main(state_path, ready_path):
             start_time = datetime.fromtimestamp(started_at).strftime(
                 "%I:%M %p"
             ).lstrip("0")
+            overall_status = state.get("status")
+            if overall_status == "complete":
+                estimate_text = "Complete"
+            elif overall_status == "canceled":
+                estimate_text = "Canceled"
+            elif overall_status == "failed":
+                estimate_text = "Failed"
+            else:
+                remaining_total = 0
+                estimate_known = True
+                conversion = state.get("conversion", {})
+                if conversion.get("status") not in ("complete", "skipped"):
+                    estimate_known = False
+                for stage in state.get("stages", []):
+                    stage_status = stage.get("status", "pending")
+                    if stage_status in ("complete", "skipped"):
+                        continue
+                    if stage_status in ("failed", "canceled"):
+                        estimate_known = False
+                        continue
+                    estimate = stage.get("estimated_seconds")
+                    if estimate is None:
+                        estimate_known = False
+                        continue
+                    if stage_status == "running" and stage.get("started_at"):
+                        remaining_total += max(
+                            0,
+                            int(estimate - (now - stage["started_at"])),
+                        )
+                    else:
+                        remaining_total += max(0, int(estimate))
+                estimate_text = (
+                    _format_duration(remaining_total)
+                    if estimate_known
+                    else "Calculating..."
+                )
             self.overall_time_label.setText(
-                "Start Time: {}\nElapsed Time: {}".format(
+                "Start Time: {}\nElapsed Time: {}\n"
+                "Estimated Completion Time: {}".format(
                     start_time,
                     _format_duration(elapsed),
+                    estimate_text,
                 )
             )
 

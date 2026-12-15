@@ -1546,6 +1546,49 @@ def _render_textures_from_window(*_):
             )
             source_face_count = 0
 
+        stage_estimates = {}
+        if render_normal_map:
+            normal_work_units = normal_map_work_units(
+                resolution,
+                supersampling,
+                source_face_count,
+            )
+            stage_estimates["normal"] = estimate_duration_seconds(
+                normal_work_units,
+                _read_render_estimate_history(),
+            )
+        if render_color_variation_enabled or render_opacity_enabled:
+            arnold_estimate_history = _read_render_estimate_history(
+                OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY
+            )
+            for key, stage_resolution, stage_camera_aa, enabled in (
+                (
+                    "color",
+                    color_arnold_resolution,
+                    color_camera_aa,
+                    render_color_variation_enabled,
+                ),
+                (
+                    "opacity",
+                    opacity_arnold_resolution,
+                    opacity_camera_aa,
+                    render_opacity_enabled,
+                ),
+            ):
+                if not enabled:
+                    continue
+                work_units = arnold_render_work_units(
+                    stage_resolution,
+                    stage_camera_aa,
+                    source_face_count,
+                )
+                stage_estimates[key] = estimate_duration_seconds(
+                    work_units,
+                    arnold_estimate_history,
+                    ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT,
+                )
+        monitor.set_stage_estimates(stage_estimates)
+
         if _finish_if_render_canceled(
             monitor,
             bake_seconds,
