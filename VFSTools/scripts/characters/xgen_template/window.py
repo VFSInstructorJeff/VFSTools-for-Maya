@@ -2526,7 +2526,7 @@ def build_ui():
         ),
         _render_textures_from_window,
         pressed_color=(76, 42, 104),
-        hover_color=(158, 86, 224),
+        hover_color=(197, 76, 255),
     )
 
     # Footer
