@@ -2,6 +2,7 @@
 import maya.api.OpenMaya as om
 import maya.cmds as cmds
 
+from core import lifecycle
 from leveldesign import materials
 
 _callback_ids = []
@@ -21,6 +22,8 @@ def merge_namespaces_on_import(*args):
 
 def install():
     remove()   # never register twice
+    if lifecycle.is_batch():
+        return  # don't add materials to (or rename things in) scenes processed by a render or script
     _callback_ids.append(om.MSceneMessage.addCallback(om.MSceneMessage.kAfterImport, merge_namespaces_on_import))
     _callback_ids.append(om.MSceneMessage.addCallback(om.MSceneMessage.kAfterNew, materials.import_ld_mats))
     _callback_ids.append(om.MSceneMessage.addCallback(om.MSceneMessage.kAfterOpen, materials.import_ld_mats))

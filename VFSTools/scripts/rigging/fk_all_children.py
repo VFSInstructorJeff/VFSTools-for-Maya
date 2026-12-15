@@ -1,25 +1,17 @@
-import maya.cmds as cmds 
+"""FK All Children Mirror: copy the animation of a whole controller hierarchy.
 
-## FK ALL CHILDREN CONTROLLER MIRROR ##
+Select the animated controller, then the target controller.
+[!] Only works if both hierarchies mirror each other exactly.
+"""
+import maya.cmds as cmds
 
-'''
-FK Children Mirror: FK All children controller mirror
-(Select animated controller then target controller)
-[!!!] ONLY WORKS IF CONTROLLER HIERARCHY IS PERFECT MIRROR
-'''
+from rigging import anim_mirror
+
 
 def fk_child():
-    sel = cmds.ls(sl=True)
-    
-    selControllersHier = cmds.listRelatives(sel[0], ad=True, type='transform')
-    selControllersHier.reverse()
-    
-    destControllersHier = cmds.listRelatives(sel[1], ad=True, type='transform')
-    destControllersHier.reverse()
-    
-    selControllers = [sel[0]] + selControllersHier
-    destControllers = [sel[1]] + destControllersHier
-    
-    cmds.copyKey(selControllers, hi='none')
-    
-    cmds.pasteKey(destControllers, option='replace')
+    selected = anim_mirror.source_and_target()
+    if not selected:
+        return
+    for source, target in anim_mirror.hierarchy_pairs(*selected):
+        if cmds.copyKey(source):
+            cmds.pasteKey(target, option='replace')

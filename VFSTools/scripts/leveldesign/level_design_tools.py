@@ -1,25 +1,9 @@
 # ---------- IMPORT LIBRARIES/MODULES ----------
 
-from typing import Optional, Union
-from pathlib import Path
-from core import paths as vfs_paths
-import sys
-
 from maya import cmds
-from maya import mel
-from maya import OpenMayaUI as omui
-from maya.app.general.mayaMixin import MayaQWidgetDockableMixin as mixin
 
-import shiboken6 as shib
-from shiboken6 import wrapInstance # Wraps C++ in Python wrapper
-
-from PySide6 import QtCore, QtWidgets
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QTabWidget,
-                               QLabel, QVBoxLayout, QHBoxLayout, QGridLayout,
-                               QPushButton, QRadioButton, QButtonGroup, QCheckBox,
-                               QMenu, QToolBar, QComboBox, QSizePolicy, QFrame, QSpacerItem)
-from PySide6.QtGui import QIcon, QFont, QPixmap
+from core import mesh
+from core import paths as vfs_paths
 
 
 # ---------- SETUP CONSTANTS ----------
@@ -34,7 +18,6 @@ DARK_GRAY = (0.185, 0.185, 0.185) # Maya dark gray
 MAGENTA = (0.200, 0.076, 0.228) # For debugging
 
 # Directories
-CURRENT_DIR = Path(__file__).parent  # package dir (scripts/leveldesign)
 ICON_DIR = str(vfs_paths.ICON_DIR)  # <module root>/icons
 
 # Maya Icons (Extract them from Maya and copy them to the custom icons folder as PySide requires a path)
@@ -164,51 +147,10 @@ def make_UCX(selectionRaw):
         cmds.rename(ucxMesh, newName)
 
 def combine(*args):
-    selected_items = cmds.ls(selection=True)
-    parent=cmds.listRelatives(selected_items[0],parent=True)
-    extensionless_names = []
-    if '_' in selected_items[0]:
-        substrings=selected_items[0].split('_')
-        last_substring=substrings[-1]
-        for item in selected_items:
-            result='_'.join(item.split('_')[:-1])
-            extensionless_names.append(result)
-        extensionless_names.append(last_substring)
-        selected_items=extensionless_names
-    combination_name="_".join(selected_items)
-    cmds.polyUnite(name=combination_name)
-    if parent:
-        cmds.parent(combination_name,parent,relative=True)
-    cmds.select(combination_name, replace=True)
-    cmds.CenterPivot()
-    cmds.DeleteHistory()
-    cmds.FreezeTransformations()
+    mesh.combine()
 
 def separate(*args):
-    selected_items = cmds.ls(selection=True)
-    for item in selected_items:
-        combination_name=item
-        separated_names=combination_name.split("_")
-        separated_nodes=cmds.polySeparate(n=combination_name)
-        separated_nodes=separated_nodes[:-1]
-        for index, node in enumerate(separated_nodes):
-            if len(separated_nodes) < len(separated_names):
-                extension=separated_names[-1]
-                extension='_'+extension
-                separated_names[index]+=extension
-            cmds.rename(node,separated_names[index])
-            parent_group=cmds.listRelatives(separated_names[index], parent=True)
-            parent=cmds.listRelatives(parent_group, parent=True)
-            if parent:
-                cmds.parent(separated_names[index],parent,relative=True)
-            else:
-                cmds.parent(separated_names[index], world=True)
-        if len(separated_nodes) < len(separated_names):
-            separated_names=separated_names[:-1]
-        cmds.select(separated_names,replace=True)
-        cmds.CenterPivot()
-        cmds.DeleteHistory()
-        cmds.FreezeTransformations()
+    mesh.separate()
 
 def center_pivot(*args):
     cmds.CenterPivot()
@@ -292,24 +234,36 @@ def scale_step_snap(*args):
         case _:
             print("[!] Something went wrong with step snap setup.")
 
+def create_camera_from_view():
+    """Create a camera from the current view and scale it up so its icon is visible at level scale."""
+    existing = set(cmds.ls(type='camera', long=True))
+    cmds.CreateCameraFromView()
+    for camera in set(cmds.ls(type='camera', long=True)) - existing:
+        transform = cmds.listRelatives(camera, parent=True, fullPath=True)[0]
+        cmds.setAttr(transform + '.scale', 100, 100, 100)
+
 def auto_camera_preview():
     # Find Camera Preview panel
     camPreviewName = 'Camera Preview'
-    allPanels = cmds.getPanel(all=True)
-    camPreviewPanel = 'Null'
+    camPreviewPanel = None
 
-    for p in allPanels:
-        if camPreviewName in cmds.panel(p, q=True, label=True):
+    for p in cmds.getPanel(all=True):
+        if camPreviewName in (cmds.panel(p, q=True, label=True) or ''):
             camPreviewPanel = p
 
-    # Get selected camera
-    selection = cmds.ls(sl=True)[0]
-    children = cmds.listRelatives(selection, children=True, type='camera')
-    if not children:
+    if not camPreviewPanel:
+        cmds.warning("No 'Camera Preview' panel found. Switch to the VFS_LevelDesign workspace first.")
         return
-    else:
-        global currentCamPreview
-        currentCamPreview = children[0]
-        
+
+    # Get selected camera
+    selection = cmds.ls(sl=True)
+    children = cmds.listRelatives(selection[0], children=True, type='camera', fullPath=True) if selection else None
+    if not children:
+        cmds.warning("Select a camera to preview.")
+        return
+
+    global currentCamPreview
+    currentCamPreview = children[0]
+
     # Look through selected camera in Camera Preview panel
     cmds.lookThru(currentCamPreview, camPreviewPanel)

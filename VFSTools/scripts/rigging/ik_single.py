@@ -1,24 +1,20 @@
-import maya.cmds as cmds 
+"""IK Single Mirror: copy one controller's animation, flipped to the other side.
 
-## IK SINGLE CONTROLLER MIRROR ##
+Select the animated controller, then the target controller.
+"""
+import maya.cmds as cmds
 
-'''
-IK Single Mirror: IK Single controller mirror
-(Select animated controller then target controller)
-'''
+from rigging import anim_mirror
+
+
 def ik_single():
-    sel = cmds.ls(sl=True)
-    
-    keyTransData = cmds.copyKey(sel[0], at = 'translate', o = 'keys')
-    
-            
-    if keyTransData:
-        pasteKeyData = cmds.pasteKey(sel[1])
-        scaleKeyTrxX = cmds.scaleKey(sel[1], at = 'translateX', valueScale = -1)
-        
-    keyRotData = cmds.copyKey(sel[0], at = 'rotate', o = 'keys')
-            
-    if keyRotData:
-        pasteKeyData = cmds.pasteKey(sel[1])
-        scaleKeyRotX = cmds.scaleKey(sel[1], at = 'rotateY', valueScale = -1)
-        scaleKeyRotX = cmds.scaleKey(sel[1], at = 'rotateZ', valueScale = -1)
+    selected = anim_mirror.source_and_target()
+    if not selected:
+        return
+    source, target = selected
+    # Only flip what was just pasted, so keys the target already had on the other attributes stay as they are
+    for attr, flipped in (('translate', ('translateX',)), ('rotate', ('rotateY', 'rotateZ'))):
+        if cmds.copyKey(source, attribute=attr, option='keys'):
+            cmds.pasteKey(target)
+            for channel in flipped:
+                cmds.scaleKey(target, attribute=channel, valueScale=-1)

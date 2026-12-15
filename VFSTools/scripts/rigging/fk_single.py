@@ -1,19 +1,17 @@
-import maya.cmds as cmds 
+"""FK Single Mirror: copy one controller's animation.
 
-'''
-FK Single Mirror: FK Single controller mirror
-(Select animated controller then target controller)
-'''
+Select the animated controller, then the target controller.
+"""
+import maya.cmds as cmds
+
+from rigging import anim_mirror
+
 
 def fk_single():
-    sel = cmds.ls(sl=True)
-
-    keyTransData = cmds.copyKey(sel[0], at = 'translate', o = 'keys')
-        
-    if keyTransData:
-        pasteKeyData = cmds.pasteKey(sel[1])
-                    
-    keyRotData = cmds.copyKey(sel[0], at = 'rotate', o = 'keys')
-        
-    if keyRotData:
-        pasteKeyData = cmds.pasteKey(sel[1])
+    selected = anim_mirror.source_and_target()
+    if not selected:
+        return
+    source, target = selected
+    for attr in ('translate', 'rotate'):
+        if cmds.copyKey(source, attribute=attr, option='keys'):
+            cmds.pasteKey(target)

@@ -12,15 +12,27 @@ if not exist "%MODULE_DIR%\plug-ins" (
     exit /b 1
 )
 
-:: Set the Maya modules directory
-set "MODS_DIR=%userprofile%\Documents\maya\modules"
+:: Ask Windows where Documents really is. It isn't always %userprofile%\Documents (OneDrive often moves it), and Maya follows the real one
+set "DOCS_DIR="
+for /f "usebackq delims=" %%D in (`powershell -NoProfile -Command "[Environment]::GetFolderPath('MyDocuments')"`) do set "DOCS_DIR=%%D"
+if not defined DOCS_DIR set "DOCS_DIR=%userprofile%\Documents"
+
+:: Set the Maya modules directory (MAYA_APP_DIR replaces Documents\maya when somebody has set it)
+set "MODS_DIR=%DOCS_DIR%\maya\modules"
+if defined MAYA_APP_DIR set "MODS_DIR=%MAYA_APP_DIR%\modules"
 :: If that directory doesn't exist, create it
 if not exist "%MODS_DIR%" mkdir "%MODS_DIR%"
 
 :: > means we're creating/writing to a file (or overriding it) (if we didn't want to override, we should use >>, since >> only appends)
 :: We're writing to the .mod file we made in the Maya modules dir
 :: And we're registering this dir as the module dir
-> "%MODS_DIR%\VFSTools.mod" echo + VFSTools 1.3.0 %MODULE_DIR%
+> "%MODS_DIR%\VFSTools.mod" echo + VFSTools 2.0.0 %MODULE_DIR%
+if errorlevel 1 (
+    echo Could not write the module file. Check that you are allowed to write to the folder below.
+    echo "%MODS_DIR%"
+    pause
+    exit /b 1
+)
 echo Registered module: %MODULE_DIR%
 echo Wrote: %MODS_DIR%\VFSTools.mod
 
