@@ -364,13 +364,19 @@ def _find_oiiotool(purpose):
 
 
 def write_exr_preview(exr_path, png_path):
-    """Save an EXR's RGB as an 8-bit PNG, because Qt cannot display EXR files."""
+    """Save an EXR's RGBA as an 8-bit PNG, because Qt cannot display EXR files.
+
+    "UnassociatedAlpha" stops oiiotool from dividing the RGB values by alpha.
+    """
     result = subprocess.run(
         [
             _find_oiiotool("preview an EXR"),
             exr_path,
             "--ch",
-            "R,G,B",
+            "R,G,B,A",
+            "--attrib",
+            "oiio:UnassociatedAlpha",
+            "1",
             "-d",
             "uint8",
             "-o",
