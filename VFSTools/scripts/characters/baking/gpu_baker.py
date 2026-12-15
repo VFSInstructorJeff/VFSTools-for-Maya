@@ -263,11 +263,7 @@ bool trace_direction(vec3 origin, vec3 direction,
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (pixel.x >= image_resolution || pixel.y >= image_resolution) {
-        return;
-    }
-    if (pixel.x >= active_width) {
-        imageStore(output_image, pixel, vec4(0.5, 0.5, 1.0, 0.0));
+    if (pixel.x >= active_width || pixel.y >= image_resolution) {
         return;
     }
     if (texelFetch(coverage_texture, pixel, 0).r < 0.5) {
@@ -621,6 +617,7 @@ def _draw_uv_gbuffer(context, framebuffer, program, vertex_array, resolution,
     """Rasterize the low-poly UVs, shifted by a fraction of a pixel."""
     framebuffer.use()
     framebuffer.clear(0.0, 0.0, 0.0, 0.0)
+    # The viewport is the whole UV tile; the narrower framebuffer crops it.
     context.viewport = (0, 0, resolution, resolution)
     program["sample_offset"].value = tuple(
         2.0 * value / resolution for value in offset
@@ -629,7 +626,7 @@ def _draw_uv_gbuffer(context, framebuffer, program, vertex_array, resolution,
     context.finish()
 
 
-def _build_uv_gbuffer(context, attributes, resolution):
+def _build_uv_gbuffer(context, attributes, resolution, active_width):
     positions, normals, tangents, uvs, faces = attributes
     packed_vertices = np.concatenate(
         (positions, normals, tangents, uvs), axis=1
@@ -637,7 +634,7 @@ def _build_uv_gbuffer(context, attributes, resolution):
     flattened_indices = faces.reshape(-1).astype(np.int32, copy=False)
 
     attachments = [
-        context.texture((resolution, resolution), 4, dtype="f4")
+        context.texture((active_width, resolution), 4, dtype="f4")
         for _ in range(5)
     ]
     for texture in attachments:
@@ -673,7 +670,8 @@ def _build_uv_gbuffer(context, attributes, resolution):
 
 
 def _trace_rays(context, gbuffer, bvh_nodes, high_triangles, resolution,
-                ray_distance, flip_y, root_node, u_max, antialiasing, draw_gbuffer):
+                active_width, ray_distance, flip_y, root_node, antialiasing,
+                draw_gbuffer):
     if not len(bvh_nodes) or not len(high_triangles):
         raise ValueError("The high-poly mesh has no triangles for ray tracing.")
     max_storage = context.info.get("GL_MAX_SHADER_STORAGE_BLOCK_SIZE")
@@ -706,7 +704,7 @@ def _trace_rays(context, gbuffer, bvh_nodes, high_triangles, resolution,
             )
         )
 
-    output = context.texture((resolution, resolution), 4, dtype="f4")
+    output = context.texture((active_width, resolution), 4, dtype="f4")
     output.filter = (moderngl.NEAREST, moderngl.NEAREST)
     output.repeat_x = False
     output.repeat_y = False
@@ -732,7 +730,7 @@ def _trace_rays(context, gbuffer, bvh_nodes, high_triangles, resolution,
         "bitangent_texture": 3,
         "coverage_texture": 4,
         "image_resolution": resolution,
-        "active_width": max(1, min(resolution, int(round(resolution * u_max)))),
+        "active_width": active_width,
         "root_node": int(root_node),
         "triangle_chunk_size": max_triangle_chunk,
         "ray_distance": float(ray_distance),
@@ -749,7 +747,7 @@ def _trace_rays(context, gbuffer, bvh_nodes, high_triangles, resolution,
         draw_gbuffer(offset)
         shader["sample_index"].value = index
         shader.run(
-            group_x=(resolution + 7) // 8,
+            group_x=(active_width + 7) // 8,
             group_y=(resolution + 7) // 8,
             group_z=1,
         )
@@ -890,31 +888,33 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
         )
     )
     resources = []
+    # Only this many pixel columns are rasterized, traced and read back.
+    active_width = max(1, min(resolution, int(round(resolution * u_max))))
     try:
         _log("Rasterizing low-poly UV space...")
         _log(
-            "Tracing U range 0.0 to {:.3f}; output remains in its original UV position.".format(
-                u_max
-            )
+            "Baking U range 0.0 to {:.3f} ({} of {} pixel columns); the rest is "
+            "filled with a neutral normal.".format(u_max, active_width, resolution)
         )
         framebuffer, gbuffer, gbuffer_resources = _build_uv_gbuffer(
             context,
             low_attributes,
             resolution,
+            active_width,
         )
         resources.append(framebuffer)
         resources.extend(gbuffer)
         resources.extend(gbuffer_resources)
         coverage_data = np.frombuffer(
             gbuffer[4].read(alignment=1), dtype=np.float32
-        ).reshape((resolution, resolution, 4))
+        ).reshape((resolution, active_width, 4))
         coverage = coverage_data[..., 0] > 0.5
         coverage_count = int(np.count_nonzero(coverage))
         _log("Low-poly UV coverage: {:,} pixels.".format(coverage_count))
         if coverage_count == 0:
             raise RuntimeError(
                 "The low-poly mesh rasterized no UV pixels. Check that its active "
-                "UV set is within the 0-1 tile."
+                "UV set is within the baked U range of the 0-1 tile."
             )
         program, _, _, vertex_array = gbuffer_resources
 
@@ -934,10 +934,10 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
             bvh_nodes,
             high_triangles,
             resolution,
+            active_width,
             ray_distance,
             flip_y,
             root_node,
-            u_max,
             antialiasing,
             draw_gbuffer,
         )
@@ -945,7 +945,7 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
         resources.extend(trace_resources)
 
         normal_map = np.frombuffer(output_texture.read(alignment=1), dtype=np.float32)
-        normal_map = normal_map.reshape((resolution, resolution, 4))[::-1].copy()
+        normal_map = normal_map.reshape((resolution, active_width, 4))[::-1].copy()
         hit_coverage = normal_map[..., 3] > 0.5
         hit_count = int(np.count_nonzero(hit_coverage))
         _log("High-poly ray hits: {:,} pixels.".format(hit_count))
@@ -956,7 +956,10 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
             )
         _log("Dilating UV edges by {} px...".format(padding))
         normal_map = _apply_padding(normal_map, hit_coverage, padding)
-        saved_path = _write_image(output_path, normal_map)
+        # (0.5, 0.5, 1.0) is the neutral normal: 128, 128, 255 in 8-bit.
+        full_map = np.full((resolution, resolution, 3), (0.5, 0.5, 1.0), np.float32)
+        full_map[:, :active_width] = normal_map[..., :3]
+        saved_path = _write_image(output_path, full_map)
         _log(
             "Saved {} ({} x {}, 16-bit PNG or float EXR).".format(
                 saved_path, resolution, resolution
@@ -996,7 +999,7 @@ def _parse_args(argv=None):
         "--u_max",
         type=float,
         default=1.0,
-        help="Trace only UV pixels from U=0 to this value (default: 1.0).",
+        help="Bake only U=0 to this value; the rest is neutral (default: 1.0).",
     )
     parser.add_argument(
         "--aa",
