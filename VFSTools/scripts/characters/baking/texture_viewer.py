@@ -57,6 +57,7 @@ def show_texture_viewer(textures, title="Render Textures"):
             self._reduced = None
             self._zoom = 1.0
             self._fit = True
+            self._pan_position = None
             # Image pixel shown in the middle of the canvas.
             self._center = QtCore.QPointF(
                 self._pixmap.width() / 2.0, self._pixmap.height() / 2.0
@@ -80,11 +81,13 @@ def show_texture_viewer(textures, title="Render Textures"):
             )
             self._info_label.adjustSize()
 
+            # Mouse events the label does not use are passed on to the canvas.
             self._zoom_label = QtWidgets.QLabel(self)
-            self._zoom_label.setAttribute(
-                QtCore.Qt.WA_TransparentForMouseEvents, True
+            self._zoom_label.setCursor(QtCore.Qt.PointingHandCursor)
+            self._zoom_label.setToolTip("Double-click to reset to 100%")
+            self._zoom_label.setStyleSheet(
+                "QLabel {{ {} }}".format(self._info_label.styleSheet())
             )
-            self._zoom_label.setStyleSheet(self._info_label.styleSheet())
             self._zoom_label.setVisible(not self._pixmap.isNull())
 
             self._folder_button = QtWidgets.QToolButton(self)
@@ -145,6 +148,46 @@ def show_texture_viewer(textures, title="Render Textures"):
                 super(_TextureCanvas, self).wheelEvent(event)
                 return
             self._zoom_at(event.position(), ZOOM_STEP ** (delta / 120.0))
+            event.accept()
+
+        def mousePressEvent(self, event):
+            if event.button() != QtCore.Qt.MiddleButton or self._pixmap.isNull():
+                super(_TextureCanvas, self).mousePressEvent(event)
+                return
+            self._pan_position = event.pos()
+            self.setCursor(QtCore.Qt.ClosedHandCursor)
+            event.accept()
+
+        def mouseMoveEvent(self, event):
+            if self._pan_position is None:
+                super(_TextureCanvas, self).mouseMoveEvent(event)
+                return
+            moved = QtCore.QPointF(event.pos() - self._pan_position)
+            self._pan_position = event.pos()
+            self._center -= moved * (self.devicePixelRatioF() / self._zoom)
+            self._update_view()
+            event.accept()
+
+        def mouseReleaseEvent(self, event):
+            if event.button() != QtCore.Qt.MiddleButton:
+                super(_TextureCanvas, self).mouseReleaseEvent(event)
+                return
+            self._pan_position = None
+            self.unsetCursor()
+            event.accept()
+
+        def mouseDoubleClickEvent(self, event):
+            on_label = self._zoom_label.geometry().contains(event.pos())
+            if (
+                event.button() != QtCore.Qt.LeftButton
+                or self._pixmap.isNull()
+                or not on_label
+            ):
+                super(_TextureCanvas, self).mouseDoubleClickEvent(event)
+                return
+            self._zoom = 1.0
+            self._fit = False
+            self._update_view()
             event.accept()
 
         def _zoom_at(self, position, factor):
