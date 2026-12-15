@@ -213,6 +213,14 @@ def _finish_job(return_code, output_path, temp_folder):
     global _ACTIVE_JOB
     if return_code == 0:
         print("[GPU Normal Baker] Bake completed: {}".format(output_path))
+        try:
+            from characters.baking.texture_viewer import show_texture_viewer
+
+            show_texture_viewer([("Normal Map", output_path)])
+        except Exception as error:
+            cmds.warning(
+                "[GPU Normal Baker] Could not open texture viewer: {}".format(error)
+            )
     else:
         cmds.warning(
             "[GPU Normal Baker] Baker exited with code {}. See the preceding "

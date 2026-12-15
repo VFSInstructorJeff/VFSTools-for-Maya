@@ -853,7 +853,6 @@ def bake_normal_map(high_path, low_path, output_path, resolution=2048,
             context,
             low_attributes,
             resolution,
-            u_max,
         )
         resources.append(framebuffer)
         resources.extend(gbuffer)
