@@ -1,4 +1,4 @@
-"""'Environments' category: baking, UV and layer-editor tools. Called by plug-ins/vfs_environments.py."""
+"""'Environments' category: UV and layer-editor tools. Called by plug-ins/vfs_environments.py."""
 
 from core import lifecycle, paths, shelf
 
@@ -8,7 +8,6 @@ LEGACY_SHELVES = ("VFS_Tools",)    # pre-2.0.0 shelf name; removed so renamed sh
 
 # Windows / dockable controls closed on unload
 WINDOWS = (
-    "bake_test_ui", "bake_tester_dock_control",             # baking tools
     "uv_editing_tool_ui",                                   # UV tools
     "LayerToolsWindowWorkspaceControl",                     # layer editor
 )

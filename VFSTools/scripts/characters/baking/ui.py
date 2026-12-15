@@ -1,4 +1,4 @@
-from environments.baking import core as baking_tools_core
+from characters.baking import core as baking_tools_core
 from maya import cmds
 import maya.mel as mm
 import json

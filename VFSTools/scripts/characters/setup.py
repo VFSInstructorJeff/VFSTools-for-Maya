@@ -9,7 +9,10 @@ SHELF_NAME = "VFS_Characters"
 SHELF_FILE = paths.SHELF_DIR / "shelf_VFS_Characters.mel"
 
 # Windows / dockable controls closed on unload
-WINDOWS = ("xGenToolsWorkspaceControl",)        # X-Gen Template Tool
+WINDOWS = (
+    "xGenToolsWorkspaceControl",                 # X-Gen Template Tool
+    "bake_test_ui", "bake_tester_dock_control", # baking tools
+)
 
 _state = {"active": False}
 

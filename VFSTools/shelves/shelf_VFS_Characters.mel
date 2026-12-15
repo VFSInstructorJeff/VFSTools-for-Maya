@@ -125,7 +125,7 @@ global proc shelf_VFS_Characters () {
         -style "iconOnly"
         -marginWidth 0
         -marginHeight 1
-        -command "import importlib\nfrom environments.baking import maya_bake_bridge\nimportlib.reload(maya_bake_bridge)\nmaya_bake_bridge.bake_scene_groups_256()"
+        -command "import importlib\nfrom characters.baking import maya_bake_bridge\nimportlib.reload(maya_bake_bridge)\nmaya_bake_bridge.bake_scene_groups_256()"
         -sourceType "python"
         -commandRepeatable 1
         -flat 1

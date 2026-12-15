@@ -1,7 +1,7 @@
 """Small Maya UI bridge for the standalone GPU normal-map baker.
 
 Select the high-poly transform first and low-poly transform second, then run
-``from environments.baking import maya_bake_bridge; maya_bake_bridge.show_ui()``.
+``from characters.baking import maya_bake_bridge; maya_bake_bridge.show_ui()``.
 Install the requirements.txt dependencies into a system Python on PATH. Set
 VFS_GPU_BAKER_PYTHON to an explicit Python executable when needed.
 """
