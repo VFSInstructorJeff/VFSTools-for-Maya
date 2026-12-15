@@ -6,7 +6,16 @@ import os
 import maya.cmds as cmds
 
 from characters.xgen_template.paths import condensed_folder_path, project_root
+from characters.xgen_template.prefs import read_option_var_bool, write_option_var_bool
 from characters.xgen_template.qt import load_qt, main_window
+
+
+_RENDER_CHECKBOX_OPTION_VARS = (
+    "xGenToolsRenderConvertGeometry",
+    "xGenToolsRenderNormalMap",
+    "xGenToolsRenderColorVariation",
+    "xGenToolsRenderOpacity",
+)
 
 
 def show_message(title, message, icon="information"):
@@ -148,7 +157,9 @@ def confirm_render_textures_run(
     convert_layout.setSpacing(4)
     convert_layout.setContentsMargins(0, 0, 0, 0)
     convert_checkbox = QtWidgets.QCheckBox(dialog)
-    convert_checkbox.setChecked(True)
+    convert_checkbox.setChecked(
+        read_option_var_bool(_RENDER_CHECKBOX_OPTION_VARS[0], True)
+    )
     convert_checkbox.setFixedWidth(18)
     align_top = getattr(QtCore.Qt, "AlignTop", None)
     if align_top is None:
@@ -172,13 +183,18 @@ def confirm_render_textures_run(
     content_layout.addWidget(intro)
     content_layout.addSpacing(6)
 
-    def add_render_option(label, output_path):
+    def add_render_option(label, output_path, option_var_name):
         option_layout = QtWidgets.QHBoxLayout()
         option_layout.setSpacing(4)
         option_layout.setContentsMargins(0, 0, 0, 0)
 
         checkbox = QtWidgets.QCheckBox(dialog)
-        checkbox.setChecked(True)
+        checkbox.setChecked(read_option_var_bool(option_var_name, True))
+        checkbox.toggled.connect(
+            lambda checked, name=option_var_name: write_option_var_bool(
+                name, checked
+            )
+        )
         checkbox.setFixedWidth(18)
         align_top = getattr(QtCore.Qt, "AlignTop", None)
         if align_top is None:
@@ -202,14 +218,23 @@ def confirm_render_textures_run(
     normal_checkbox = add_render_option(
         "NORMAL MAP (transfer maps)",
         normal_output_path,
+        _RENDER_CHECKBOX_OPTION_VARS[1],
     )
     color_checkbox = add_render_option(
         "COLOR VARIATION (arnold)",
         color_output_path,
+        _RENDER_CHECKBOX_OPTION_VARS[2],
     )
     opacity_checkbox = add_render_option(
         "OPACITY MAP (arnold)",
         opacity_output_path,
+        _RENDER_CHECKBOX_OPTION_VARS[3],
+    )
+
+    convert_checkbox.toggled.connect(
+        lambda checked: write_option_var_bool(
+            _RENDER_CHECKBOX_OPTION_VARS[0], checked
+        )
     )
 
     button_row = QtWidgets.QHBoxLayout()

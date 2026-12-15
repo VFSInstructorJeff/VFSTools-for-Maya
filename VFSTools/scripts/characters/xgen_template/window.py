@@ -1,5 +1,6 @@
 """The dockable X-Gen Template Tool panel: building it and the callbacks behind its buttons."""
 
+import ast
 import json
 import os
 import re
@@ -147,11 +148,73 @@ from characters.xgen_template.style import (
     set_workspace_control_fixed_width,
     style_action_button,
 )
+from characters.xgen_template.scene import scene_group_names
+from characters.xgen_template.qt import find_widget, load_qt
 from characters.xgen_template.template_io import (
     choose_template_save_path,
     description_template_path,
     save_template,
 )
+
+
+MENU_LOW_GROUP = "xGenToolsLowGroup"
+MENU_CURVES_GROUP = "xGenToolsCurvesGroup"
+STEP_LOW_GROUP = "xGenToolsStepLowGroup"
+STEP_CURVES_GROUP = "xGenToolsStepCurvesGroup"
+OPTION_VAR_LOW_GROUP = "xGenToolsLowGroupSelection"
+OPTION_VAR_CURVES_GROUP = "xGenToolsCurvesGroupSelection"
+CURVES_GROUP_NAME = "EXPORT_CURVES"
+_ADDITIONAL_HOVER_FILTERS = []
+
+
+def _install_render_group_hover_effects():
+    """Apply the shared hover treatment to the added render rows and menus."""
+    qt = load_qt()
+    QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
+
+    class HoverFilter(QtCore.QObject):
+        def __init__(self, widget, hover_style):
+            super(HoverFilter, self).__init__(widget)
+            self.widget = widget
+            self.normal_style = widget.styleSheet()
+            self.hover_style = hover_style
+
+        def eventFilter(self, watched, event):
+            if event.type() == QtCore.QEvent.Enter:
+                self.widget.setStyleSheet(self.hover_style)
+                self.widget.update()
+            elif event.type() == QtCore.QEvent.Leave:
+                self.widget.setStyleSheet(self.normal_style)
+                self.widget.update()
+            return False
+
+    _ADDITIONAL_HOVER_FILTERS[:] = []
+    for control_name in (MENU_LOW_GROUP, MENU_CURVES_GROUP):
+        widget = find_widget(control_name, QtWidgets.QComboBox)
+        if widget is None:
+            continue
+        effect = HoverFilter(
+            widget,
+            widget.styleSheet()
+            + " QComboBox { background-color: rgb(66, 66, 66); }",
+        )
+        widget.setMouseTracking(True)
+        widget.installEventFilter(effect)
+        _ADDITIONAL_HOVER_FILTERS.append(effect)
+
+    for control_name in (STEP_LOW_GROUP, STEP_CURVES_GROUP):
+        widget = find_widget(control_name, QtWidgets.QLabel)
+        if widget is None:
+            continue
+        effect = HoverFilter(
+            widget,
+            "background-color: rgb(75, 39, 84); "
+            "border: 1px solid rgb(57, 21, 66); "
+            "color: white; font-weight: bold;",
+        )
+        widget.setMouseTracking(True)
+        widget.installEventFilter(effect)
+        _ADDITIONAL_HOVER_FILTERS.append(effect)
 
 
 def _save_template_from_window(*_):
@@ -344,8 +407,11 @@ def _mesh_shapes_under_group(group_path):
     ]
 
 
-def _resolve_normal_map_target():
-    low_group = _scene_transform_named(NORMAL_BAKE_TARGET_GROUP_NAME)
+def _resolve_normal_map_target(low_group_name=None):
+    low_group_name = low_group_name or NORMAL_BAKE_TARGET_GROUP_NAME
+    if low_group_name == SELECT_GROUP_LABEL:
+        raise RuntimeError("Select the Outliner group containing BAKE_NM_LOW.")
+    low_group = _scene_transform_named(low_group_name)
     target_shapes = []
     target_transforms = set()
     for shape in _mesh_shapes_under_group(low_group):
@@ -534,6 +600,494 @@ def _convert_to_geo():
     created_groups = sorted(after - before)
     if created_groups:
         cmds.parent(created_groups, target_group)
+
+
+def _xgen_literal_number(value, attribute_name, description):
+    """Resolve numeric XGen UI variables and simple arithmetic safely."""
+    variables = {}
+    statements = []
+    for line in str(value).splitlines():
+        # XGen's '#min,max' suffix is UI range metadata, not an expression.
+        line = line.split("#", 1)[0]
+        statements.extend(part.strip() for part in line.split(";") if part.strip())
+
+    def evaluate(expression):
+        expression = re.sub(
+            r"\$([A-Za-z_]\w*)",
+            lambda match: match.group(1),
+            expression.strip(),
+        )
+        try:
+            tree = ast.parse(expression, mode="eval")
+        except (SyntaxError, ValueError):
+            raise ValueError(expression)
+
+        def visit(node):
+            if isinstance(node, ast.Expression):
+                return visit(node.body)
+            if isinstance(node, ast.Constant) and isinstance(
+                node.value, (int, float)
+            ):
+                return float(node.value)
+            if isinstance(node, ast.Num):
+                return float(node.n)
+            if isinstance(node, ast.Name) and node.id in variables:
+                return variables[node.id]
+            if isinstance(node, ast.UnaryOp) and isinstance(
+                node.op, (ast.UAdd, ast.USub)
+            ):
+                operand = visit(node.operand)
+                return operand if isinstance(node.op, ast.UAdd) else -operand
+            if isinstance(node, ast.BinOp) and isinstance(
+                node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.Mod)
+            ):
+                left = visit(node.left)
+                right = visit(node.right)
+                if isinstance(node.op, ast.Add):
+                    return left + right
+                if isinstance(node.op, ast.Sub):
+                    return left - right
+                if isinstance(node.op, ast.Mult):
+                    return left * right
+                if isinstance(node.op, ast.Div):
+                    return left / right
+                if isinstance(node.op, ast.Pow):
+                    return left ** right
+                return left % right
+            raise ValueError(expression)
+
+        return float(visit(tree))
+
+    output_expression = None
+    assignment_pattern = re.compile(
+        r"^\$?([A-Za-z_]\w*)\s*=\s*(.+)$", re.DOTALL
+    )
+    for statement in statements:
+        assignment = assignment_pattern.match(statement)
+        if assignment:
+            variables[assignment.group(1)] = evaluate(assignment.group(2))
+        else:
+            output_expression = statement
+    try:
+        if output_expression is not None:
+            return evaluate(output_expression)
+        if variables:
+            return next(reversed(variables.values()))
+        return float(str(value).strip())
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        raise RuntimeError(
+            "Description '{}' uses a {} expression that cannot be resolved to "
+            "one numeric value ({}). The curve-to-sweep conversion needs a "
+            "single description-wide value for this setting.".format(
+                description, attribute_name, value
+            )
+        )
+
+
+def _parse_xgen_ramp(value, description):
+    """Decode XGen's rampUI(x,value,interpolation:...) serialization."""
+    serialized = str(value or "").strip()
+    if not serialized.startswith("rampUI(") or not serialized.endswith(")"):
+        raise RuntimeError(
+            "Could not read the Width Ramp for description '{}' ({}).".format(
+                description, serialized or "empty ramp"
+            )
+        )
+    points = []
+    for item in serialized[len("rampUI("):-1].split(":"):
+        fields = item.split(",")
+        if len(fields) != 3:
+            raise RuntimeError(
+                "Could not parse the Width Ramp for description '{}' ({}).".format(
+                    description, serialized
+                )
+            )
+        points.append((float(fields[0]), float(fields[1]), int(fields[2])))
+    points.sort(key=lambda point: point[0])
+    if len(points) < 2:
+        raise RuntimeError(
+            "The Width Ramp for description '{}' needs at least two points."
+            .format(description)
+        )
+    return points
+
+
+def _xgen_sweep_width_profile(palette, description):
+    """Return the XGen width and its authored width/taper control points."""
+    import xgenm as xg
+
+    primitive = xg.getActive(palette, description, "Primitive")
+    if primitive != "SplinePrimitive":
+        raise RuntimeError(
+            "Description '{}' uses '{}'; the curve-sweep method requires "
+            "Spline primitives.".format(description, primitive)
+        )
+
+    width = _xgen_literal_number(
+        xg.getAttr("width", palette, description, primitive),
+        "Width",
+        description,
+    )
+    taper = _xgen_literal_number(
+        xg.getAttr("taper", palette, description, primitive),
+        "Taper",
+        description,
+    )
+    taper_start = _xgen_literal_number(
+        xg.getAttr("taperStart", palette, description, primitive),
+        "Taper Start",
+        description,
+    )
+    ramp_points = _parse_xgen_ramp(
+        xg.getAttr("widthRamp", palette, description, primitive),
+        description,
+    )
+    if width <= 0.0:
+        raise RuntimeError(
+            "Description '{}' has a Width value of {}; it must be positive."
+            .format(description, width)
+        )
+
+    # Preserve the authored XGen ramp controls instead of resampling them.
+    # Sweep Mesh's regular polygon profile has a unit radius. XGen Width is a
+    # cross-sectional diameter, so the Sweep Mesh profile scale is Width / 2.
+    # Apply XGen's description-level taper to each authored Width Ramp control.
+    ramp_controls = []
+    for position, ramp_value, interpolation in ramp_points:
+        if position <= taper_start:
+            taper_value = 1.0
+        elif taper_start >= 1.0:
+            taper_value = 1.0
+        else:
+            taper_value = 1.0 - taper * (
+                (position - taper_start) / (1.0 - taper_start)
+            )
+        ramp_controls.append(
+            (position, max(0.0, ramp_value * taper_value), interpolation)
+        )
+    return width, ramp_controls
+
+
+def _set_sweep_creator_width_and_taper(creator, width, ramp_controls):
+    """Configure an eight-sided circular Sweep Mesh from the XGen strand data."""
+    attributes = {
+        "sweepProfileType": 0,
+        "profilePolyType": 0,
+        "profilePolySides": 8,
+        "scaleProfileUniform": True,
+        "scaleProfileX": width * 0.5,
+        "taper": 1.0,
+        "interpolationMode": 0,
+        "interpolationPrecision": 100.0,
+        "normalsSmoothing": 180.0,
+        "createUVs": True,
+    }
+    for attribute, value in attributes.items():
+        plug = "{}.{}".format(creator, attribute)
+        if cmds.attributeQuery(attribute, node=creator, exists=True):
+            cmds.setAttr(plug, value)
+
+    ramp_attribute = "{}.taperCurve".format(creator)
+    if not cmds.attributeQuery("taperCurve", node=creator, exists=True):
+        raise RuntimeError(
+            "Sweep Mesh creator '{}' has no taper curve attribute.".format(creator)
+        )
+    for index, (position, value, interpolation) in enumerate(ramp_controls):
+        element = "{}[{}]".format(ramp_attribute, index)
+        cmds.setAttr(element + ".taperCurve_Position", position)
+        cmds.setAttr(element + ".taperCurve_FloatValue", value)
+        cmds.setAttr(element + ".taperCurve_Interp", interpolation)
+
+
+def _description_base_name(description):
+    suffix = "_Description"
+    if description.endswith(suffix):
+        return description[:-len(suffix)]
+    return description
+
+
+def _curve_transforms_under(group):
+    shapes = cmds.listRelatives(
+        group,
+        allDescendents=True,
+        type="nurbsCurve",
+        fullPath=True,
+    ) or []
+    transforms = set()
+    for shape in shapes:
+        if cmds.getAttr(shape + ".intermediateObject"):
+            continue
+        parents = cmds.listRelatives(shape, parent=True, fullPath=True) or []
+        if parents:
+            transforms.add(parents[0])
+    return sorted(transforms)
+
+
+def _export_description_curves(palette, description, export_folder):
+    """Temporarily switch a description to MEL output and export its curves."""
+    import maya.mel as mel
+    import xgenm as xg
+
+    mel_renderer = "MelRenderer"
+    original_renderer = xg.getActive(palette, description, "Renderer")
+    expected_file = os.path.join(export_folder, description + ".mel")
+    if os.path.isfile(expected_file):
+        os.remove(expected_file)
+
+    original_output_dir = None
+    original_output_instances = None
+    try:
+        xg.setActive(palette, description, mel_renderer)
+        # MelRenderer is not instantiated for every description until it is
+        # activated. Query its saved settings afterward to avoid XGen
+        # "Object not found" errors during startup.
+        if xg.attrExists("outputDir", palette, description, mel_renderer):
+            original_output_dir = xg.getAttr(
+                "outputDir", palette, description, mel_renderer
+            )
+        if xg.attrExists("outputInstances", palette, description, mel_renderer):
+            original_output_instances = xg.getAttr(
+                "outputInstances", palette, description, mel_renderer
+            )
+        xg.setAttr(
+            "outputDir",
+            export_folder.replace("\\", "/"),
+            palette,
+            description,
+            mel_renderer,
+        )
+        if xg.attrExists("outputInstances", palette, description, mel_renderer):
+            xg.setAttr("outputInstances", "0", palette, description, mel_renderer)
+        mel.eval('xgmMelRender -pb {{{}}}'.format(json.dumps(description)))
+    finally:
+        if original_output_dir is not None:
+            xg.setAttr(
+                "outputDir", original_output_dir, palette, description, mel_renderer
+            )
+        if original_output_instances is not None:
+            xg.setAttr(
+                "outputInstances",
+                original_output_instances,
+                palette,
+                description,
+                mel_renderer,
+            )
+        if original_renderer:
+            xg.setActive(palette, description, original_renderer)
+
+    if not os.path.isfile(expected_file):
+        raise RuntimeError(
+            "XGen did not create the expected curve file for '{}': {}".format(
+                description, expected_file
+            )
+        )
+    return expected_file
+
+
+def _import_description_curves(mel_path, description, staging_group):
+    """Source one XGen MEL export and place its curves in a named group."""
+    import maya.mel as mel
+
+    before = set(cmds.ls(assemblies=True, long=True) or [])
+    escaped_path = mel_path.replace("\\", "/").replace('"', '\\"')
+    mel.eval('source "{}"'.format(escaped_path))
+    after = set(cmds.ls(assemblies=True, long=True) or [])
+    new_roots = sorted(after - before)
+    curve_roots = [root for root in new_roots if _curve_transforms_under(root)]
+    if not curve_roots:
+        raise RuntimeError(
+            "The MEL export for '{}' did not create any NURBS curves.".format(
+                description
+            )
+        )
+
+    # XGen's MEL renderer normally creates one DescriptionDump group. If a Maya
+    # version creates several roots, group them together to retain the same UI.
+    desired_name = _description_base_name(description) + "_EXPORT_CURVES"
+    if len(curve_roots) == 1:
+        curve_group = cmds.rename(curve_roots[0], desired_name)
+    else:
+        curve_group = cmds.group(curve_roots, name=desired_name)
+    curve_group = cmds.parent(curve_group, staging_group)[0]
+    return curve_group
+
+
+def _create_sweep_meshes_for_description(
+    palette, description, curve_group, staging_group
+):
+    """Build and configure individual Sweep Mesh output for one description."""
+    curve_transforms = _curve_transforms_under(curve_group)
+    if not curve_transforms:
+        raise RuntimeError(
+            "No exported curves were found for description '{}'.".format(description)
+        )
+
+    width, ramp_controls = _xgen_sweep_width_profile(palette, description)
+    before_shapes = set(cmds.ls(type="mesh", long=True) or [])
+    before_creators = set(cmds.ls(type="sweepMeshCreator") or [])
+    cmds.select(curve_transforms, replace=True)
+    # Each description shares one numeric Width/Taper profile. A shared creator
+    # keeps its sampled ramp on one node instead of duplicating it per strand.
+    cmds.sweepMeshFromCurve(oneNodePerCurve=False)
+
+    new_shapes = sorted(set(cmds.ls(type="mesh", long=True) or []) - before_shapes)
+    mesh_transforms = set()
+    for shape in new_shapes:
+        parents = cmds.listRelatives(shape, parent=True, fullPath=True) or []
+        if parents:
+            mesh_transforms.add(parents[0])
+    creators = sorted(set(cmds.ls(type="sweepMeshCreator") or []) - before_creators)
+    if not mesh_transforms or not creators:
+        raise RuntimeError(
+            "Sweep Mesh did not create meshes for description '{}'.".format(
+                description
+            )
+        )
+
+    for creator in creators:
+        _set_sweep_creator_width_and_taper(creator, width, ramp_controls)
+
+    group_name = _description_base_name(description) + "_SWEEP_MESHES"
+    sweep_group = cmds.group(sorted(mesh_transforms), name=group_name)
+    sweep_group = cmds.parent(sweep_group, staging_group)[0]
+    return sweep_group
+
+
+def _convert_to_sweep_geo(curves_group_name=None):
+    """Export XGen descriptions as MEL curves and rebuild BAKE_NM_HIGH with sweeps."""
+    import xgenm as xg
+    from .template_io import current_palette
+
+    target_group = cmds.optionMenu(MENU_GEO_GROUP, query=True, value=True)
+    if not target_group or target_group == SELECT_GROUP_LABEL:
+        raise RuntimeError("Please select a destination group for the converted geo.")
+    if not cmds.objExists(target_group):
+        raise RuntimeError(
+            "Destination group '{}' does not exist in the scene.".format(target_group)
+        )
+
+    palette = current_palette()
+    descriptions = sorted(xg.descriptions(palette) or [])
+    if not descriptions:
+        raise RuntimeError(
+            "No XGen descriptions found in collection '{}'.".format(palette)
+        )
+
+    export_folder = os.path.join(project_root(), "xgen", "curves_export")
+    if not os.path.isdir(export_folder):
+        os.makedirs(export_folder)
+
+    if not cmds.pluginInfo("sweep.mll", query=True, loaded=True):
+        cmds.loadPlugin("sweep.mll")
+
+    if not curves_group_name and cmds.optionMenu(MENU_CURVES_GROUP, exists=True):
+        curves_group_name = cmds.optionMenu(MENU_CURVES_GROUP, query=True, value=True)
+    if not curves_group_name or curves_group_name == SELECT_GROUP_LABEL:
+        curves_group_name = CURVES_GROUP_NAME
+
+    # Build everything under a staging group first. Existing bake geometry is
+    # left intact unless all descriptions export and produce configured sweeps.
+    staging_group = cmds.group(empty=True, name="EXPORT_CURVES__STAGING#")
+    try:
+        exported_curves = [
+            (
+                description,
+                _export_description_curves(
+                    palette, description, export_folder
+                ),
+            )
+            for description in descriptions
+        ]
+        # All descriptions have returned to their original Render operation
+        # before any exported curve files are sourced into the scene.
+        for description, mel_path in exported_curves:
+            curve_group = _import_description_curves(
+                mel_path, description, staging_group
+            )
+            _create_sweep_meshes_for_description(
+                palette, description, curve_group, staging_group
+            )
+
+        staged_groups = cmds.listRelatives(
+            staging_group, children=True, type="transform", fullPath=True
+        ) or []
+        sweep_groups = [
+            child
+            for child in staged_groups
+            if _node_leaf_name(child).endswith("_SWEEP_MESHES")
+        ]
+        curve_groups = [
+            child
+            for child in staged_groups
+            if _node_leaf_name(child).endswith("_EXPORT_CURVES")
+        ]
+        if len(sweep_groups) != len(descriptions):
+            raise RuntimeError(
+                "Created {} sweep groups for {} XGen descriptions.".format(
+                    len(sweep_groups), len(descriptions)
+                )
+            )
+        if len(curve_groups) != len(descriptions):
+            raise RuntimeError(
+                "Created {} curve groups for {} XGen descriptions.".format(
+                    len(curve_groups), len(descriptions)
+                )
+            )
+
+        existing_curve_roots = [
+            path
+            for path in (
+                cmds.ls(curves_group_name, type="transform", long=True) or []
+            )
+            if _node_leaf_name(path) == curves_group_name
+        ]
+        if len(existing_curve_roots) > 1:
+            raise RuntimeError(
+                "The selected curve group name '{}' is ambiguous.".format(
+                    curves_group_name
+                )
+            )
+
+        # The user requested BAKE_NM_UV_PLANE2 remain as the only old child.
+        preserved_plane = "BAKE_NM_UV_PLANE2"
+        old_children = cmds.listRelatives(
+            target_group, children=True, type="transform", fullPath=True
+        ) or []
+        for child in old_children:
+            if _node_leaf_name(child) != preserved_plane:
+                cmds.delete(child)
+
+        for sweep_group in sweep_groups:
+            cmds.parent(sweep_group, target_group)
+
+        if existing_curve_roots:
+            existing_curve_root = existing_curve_roots[0]
+            previous_description_groups = [
+                child
+                for child in (
+                    cmds.listRelatives(
+                        existing_curve_root,
+                        children=True,
+                        type="transform",
+                        fullPath=True,
+                    )
+                    or []
+                )
+                if _node_leaf_name(child).endswith("_EXPORT_CURVES")
+            ]
+            if previous_description_groups:
+                cmds.delete(previous_description_groups)
+            for curve_group in curve_groups:
+                cmds.parent(curve_group, existing_curve_root)
+        else:
+            cmds.group(curve_groups, name=curves_group_name)
+        cmds.delete(staging_group)
+        _refresh_curves_group_menu()
+        return True
+    except Exception:
+        if cmds.objExists(staging_group):
+            cmds.delete(staging_group)
+        raise
 
 
 def _delete_converted_geo(target_group):
@@ -736,7 +1290,12 @@ def _render_textures_from_window(*_):
             sampling_quality = None
 
         if render_normal_map:
-            target_transform, target_shape = _resolve_normal_map_target()
+            low_group_selection = cmds.optionMenu(
+                MENU_LOW_GROUP, query=True, value=True
+            )
+            target_transform, target_shape = _resolve_normal_map_target(
+                low_group_selection
+            )
 
         if render_color_variation_enabled:
             color_arnold_resolution, color_camera_aa = render_size, 6
@@ -837,8 +1396,10 @@ def _render_textures_from_window(*_):
             _unhide_normal_map_source_plane(source_group)
         if convert_to_geometry:
             monitor.start_conversion()
-            _delete_converted_geo(source_group)
-            _convert_to_geo()
+            curves_group_selection = cmds.optionMenu(
+                MENU_CURVES_GROUP, query=True, value=True
+            )
+            _convert_to_sweep_geo(curves_group_selection)
             if _finish_if_render_canceled(
                 monitor,
                 bake_seconds,
@@ -1254,6 +1815,7 @@ def _choose_render_folder(*_):
 def _refresh_scene_ui(*_):
     try:
         refresh_scene_dropdowns()
+        _refresh_render_group_menus()
     finally:
         _refresh_render_folder_display()
 
@@ -1416,6 +1978,96 @@ def _dropdown(menu_name, change_command, popup_command, tooltip):
         beforeShowPopup=popup_command,
         annotation=tooltip,
     )
+
+
+def _refresh_outliner_group_menu(
+    menu_name,
+    option_var_name,
+    default_name,
+    curves_only=False,
+):
+    if not cmds.optionMenu(menu_name, exists=True):
+        return
+
+    group_names = scene_group_names()
+    if curves_only:
+        group_names = [
+            name
+            for name in group_names
+            if name == CURVES_GROUP_NAME or _curve_transforms_under(name)
+        ]
+        if CURVES_GROUP_NAME not in group_names:
+            group_names.append(CURVES_GROUP_NAME)
+            group_names.sort(key=str.lower)
+    for item in cmds.optionMenu(
+        menu_name, query=True, itemListLong=True
+    ) or []:
+        cmds.deleteUI(item)
+
+    if not group_names:
+        cmds.menuItem(label=SELECT_GROUP_LABEL, parent=menu_name)
+        cmds.optionMenu(
+            menu_name,
+            edit=True,
+            value=SELECT_GROUP_LABEL,
+            enable=False,
+        )
+        set_dropdown_placeholder_color(menu_name, SELECT_GROUP_LABEL)
+        return
+
+    for name in group_names:
+        cmds.menuItem(label=name, parent=menu_name)
+
+    saved_value = read_option_var_string(option_var_name, default_name)
+    if saved_value in group_names:
+        selected_value = saved_value
+    elif default_name in group_names:
+        selected_value = default_name
+    else:
+        selected_value = group_names[0]
+    cmds.optionMenu(
+        menu_name,
+        edit=True,
+        value=selected_value,
+        enable=True,
+    )
+    set_dropdown_placeholder_color(menu_name, SELECT_GROUP_LABEL)
+
+
+def _refresh_low_group_menu(*_):
+    _refresh_outliner_group_menu(
+        MENU_LOW_GROUP,
+        OPTION_VAR_LOW_GROUP,
+        NORMAL_BAKE_TARGET_GROUP_NAME,
+    )
+
+
+def _refresh_curves_group_menu(*_):
+    _refresh_outliner_group_menu(
+        MENU_CURVES_GROUP,
+        OPTION_VAR_CURVES_GROUP,
+        CURVES_GROUP_NAME,
+    )
+
+
+def _refresh_render_group_menus():
+    _refresh_low_group_menu()
+    _refresh_curves_group_menu()
+
+
+def _persist_outliner_group_selection(menu_name, option_var_name):
+    value = cmds.optionMenu(menu_name, query=True, value=True)
+    set_dropdown_placeholder_color(menu_name, SELECT_GROUP_LABEL)
+    if value and value != SELECT_GROUP_LABEL:
+        write_option_var_string(option_var_name, value)
+
+
+def _persist_low_group_selection(*_):
+    _persist_outliner_group_selection(MENU_LOW_GROUP, OPTION_VAR_LOW_GROUP)
+
+
+def _persist_curves_group_selection(*_):
+    _persist_outliner_group_selection(MENU_CURVES_GROUP, OPTION_VAR_CURVES_GROUP)
 
 
 def build_ui():
@@ -1632,8 +2284,47 @@ def build_ui():
     refresh_geo_group_menu()
 
     _begin_step_row(
-        STEP_9,
+        STEP_LOW_GROUP,
         2,
+        row_color=(0.31, 0.19, 0.40),
+        number_color=(0.69, 0.42, 0.88),
+    )
+    _dropdown(
+        MENU_LOW_GROUP,
+        _persist_low_group_selection,
+        _refresh_low_group_menu,
+        _tooltip(
+            235,
+            "<b><i>Select the Outliner group</i></b> containing<br>"
+            "the <b><i>BAKE_NM_LOW</i></b> normal-map target mesh.",
+        ),
+    )
+    cmds.setParent("..")
+    _refresh_low_group_menu()
+
+    _begin_step_row(
+        STEP_CURVES_GROUP,
+        3,
+        row_color=(0.31, 0.19, 0.40),
+        number_color=(0.69, 0.42, 0.88),
+    )
+    _dropdown(
+        MENU_CURVES_GROUP,
+        _persist_curves_group_selection,
+        _refresh_curves_group_menu,
+        _tooltip(
+            235,
+            "<b><i>Select the Outliner group</i></b> for exported<br>"
+            "<b><i>Description Curves</i></b>. If fresh conversion is<br>"
+            "enabled, the tool replaces its generated description groups.",
+        ),
+    )
+    cmds.setParent("..")
+    _refresh_curves_group_menu()
+
+    _begin_step_row(
+        STEP_9,
+        4,
         row_color=(0.31, 0.19, 0.40),
         number_color=(0.69, 0.42, 0.88),
     )
@@ -1653,7 +2344,7 @@ def build_ui():
 
     _begin_step_row(
         STEP_8,
-        3,
+        5,
         row_color=(0.31, 0.19, 0.40),
         number_color=(0.69, 0.42, 0.88),
     )
@@ -1686,7 +2377,7 @@ def build_ui():
     )
     _step_number(
         STEP_7,
-        4,
+        6,
         number_color=(0.69, 0.42, 0.88),
     )
     render_location_help = _tooltip(
@@ -1721,6 +2412,7 @@ def build_ui():
 
     install_dropdown_hover_effects()
     install_step_hover_effects()
+    _install_render_group_hover_effects()
 
     cmds.separator(height=3, style="none")
     _action_button(
