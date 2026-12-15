@@ -164,6 +164,7 @@ STEP_CURVES_GROUP = "xGenToolsStepCurvesGroup"
 OPTION_VAR_LOW_GROUP = "xGenToolsLowGroupSelection"
 OPTION_VAR_CURVES_GROUP = "xGenToolsCurvesGroupSelection"
 CURVES_GROUP_NAME = "EXPORT_CURVES"
+BUTTON_TEMPLATE_FOLDER = "xGenToolsTemplateFolderButton"
 _ADDITIONAL_HOVER_FILTERS = []
 
 
@@ -226,40 +227,47 @@ def _install_render_group_hover_effects():
         widget.installEventFilter(effect)
         _ADDITIONAL_HOVER_FILTERS.append(effect)
 
-    location_widget = find_widget(BUTTON_RENDER_LOCATION)
-    if location_widget is not None:
-        class RenderLocationHoverFilter(QtCore.QObject):
-            def __init__(self, control_widget):
-                super(RenderLocationHoverFilter, self).__init__(control_widget)
-                self.control_widget = control_widget
+    class MayaButtonHoverFilter(QtCore.QObject):
+        def __init__(self, control_widget, control_name, normal_color):
+            super(MayaButtonHoverFilter, self).__init__(control_widget)
+            self.control_widget = control_widget
+            self.control_name = control_name
+            self.normal_color = normal_color
 
-            def eventFilter(self, watched, event):
-                if event.type() == QtCore.QEvent.Enter:
-                    cmds.iconTextButton(
-                        BUTTON_RENDER_LOCATION,
-                        edit=True,
-                        backgroundColor=(66.0 / 255.0,) * 3,
-                    )
-                elif (
-                    event.type() == QtCore.QEvent.Leave
-                    and not self.control_widget.underMouse()
-                ):
-                    cmds.iconTextButton(
-                        BUTTON_RENDER_LOCATION,
-                        edit=True,
-                        backgroundColor=FIELD_COLOR,
-                    )
-                return False
+        def eventFilter(self, watched, event):
+            if event.type() == QtCore.QEvent.Enter:
+                cmds.iconTextButton(
+                    self.control_name,
+                    edit=True,
+                    backgroundColor=(66.0 / 255.0,) * 3,
+                )
+            elif (
+                event.type() == QtCore.QEvent.Leave
+                and not self.control_widget.underMouse()
+            ):
+                cmds.iconTextButton(
+                    self.control_name,
+                    edit=True,
+                    backgroundColor=self.normal_color,
+                )
+            return False
 
-        location_hover_filter = RenderLocationHoverFilter(location_widget)
-        hover_targets = [location_widget]
-        hover_targets.extend(
-            location_widget.findChildren(QtWidgets.QWidget)
+    for control_name, normal_color in (
+        (BUTTON_RENDER_LOCATION, FIELD_COLOR),
+        (BUTTON_TEMPLATE_FOLDER, APPLY_ROW_COLOR),
+    ):
+        control_widget = find_widget(control_name)
+        if control_widget is None:
+            continue
+        hover_filter = MayaButtonHoverFilter(
+            control_widget, control_name, normal_color
         )
+        hover_targets = [control_widget]
+        hover_targets.extend(control_widget.findChildren(QtWidgets.QWidget))
         for hover_target in hover_targets:
             hover_target.setMouseTracking(True)
-            hover_target.installEventFilter(location_hover_filter)
-        _ADDITIONAL_HOVER_FILTERS.append(location_hover_filter)
+            hover_target.installEventFilter(hover_filter)
+        _ADDITIONAL_HOVER_FILTERS.append(hover_filter)
 
 
 def _install_render_group_tooltips():
@@ -1065,7 +1073,7 @@ def _convert_to_sweep_geo(curves_group_name=None):
             "No XGen descriptions found in collection '{}'.".format(palette)
         )
 
-    export_folder = os.path.join(project_root(), "xgen", "curves_export")
+    export_folder = os.path.join(project_root(), "xgen", "export_curves")
     if not os.path.isdir(export_folder):
         os.makedirs(export_folder)
 
@@ -1871,6 +1879,24 @@ def _render_folder_annotation(folder_path):
     return folder_path or ""
 
 
+def _open_template_folder_from_window(*_):
+    folder_path = templates_folder()
+    try:
+        if not os.path.isdir(folder_path):
+            os.makedirs(folder_path)
+        qt = load_qt()
+        opened = qt.QtGui.QDesktopServices.openUrl(
+            qt.QtCore.QUrl.fromLocalFile(folder_path)
+        )
+        if not opened:
+            raise OSError("Could not open the template folder.")
+    except OSError as error:
+        cmds.warning(
+            "[X-Gen Template Tool] Open template folder failed: {}".format(error)
+        )
+        show_message("Open Folder Error", str(error), icon="critical")
+
+
 def _choose_render_folder(*_):
     try:
         starting_directory = read_option_var_string(OPTION_VAR_RENDER_FOLDER)
@@ -2211,7 +2237,30 @@ def build_ui():
     )
 
     # Row 1: Selected Template Dropdown
-    _begin_step_row(STEP_1, 1)
+    cmds.separator(height=3, style="none")
+    cmds.rowLayout(
+        numberOfColumns=3,
+        adjustableColumn=3,
+        columnWidth3=(
+            ROW_NUMBER_WIDTH,
+            22,
+            WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH - 22,
+        ),
+        columnAttach3=("both", "both", "both"),
+        height=FIELD_ROW_HEIGHT,
+        backgroundColor=APPLY_ROW_COLOR,
+    )
+    _step_number(STEP_1, 1)
+    cmds.iconTextButton(
+        BUTTON_TEMPLATE_FOLDER,
+        style="iconOnly",
+        image="folder-closed.png",
+        width=22,
+        height=FIELD_HEIGHT,
+        backgroundColor=APPLY_ROW_COLOR,
+        annotation=_tooltip(220, "Open the <b><i>XGen template folder</i></b>."),
+        command=_open_template_folder_from_window,
+    )
     _dropdown(
         MENU_TEMPLATE,
         persist_save_template_selection,
