@@ -513,14 +513,13 @@ def _monitor_main(state_path, ready_path):
                 initial_state = {}
 
             conversion = initial_state.get("conversion", {})
-            self.conversion_widgets = self._add_section(
-                layout,
-                "CONVERT TO GEOMETRY",
-                "Converts fresh every time."
-                if conversion.get("status") != "skipped"
-                else "Skipped; using existing geometry.",
-                separator=True,
-            )
+            if conversion.get("status") != "skipped":
+                self.conversion_widgets = self._add_section(
+                    layout,
+                    "CONVERT TO GEOMETRY",
+                    "Converts fresh every time.",
+                    separator=True,
+                )
             stages = initial_state.get("stages", [])
             for index, stage in enumerate(stages):
                 self.stage_widgets[stage["key"]] = self._add_section(
@@ -767,12 +766,13 @@ def _monitor_main(state_path, ready_path):
             status = state.get("status")
             self.parent_pid = state.get("parent_pid")
             self._update_overall_time(state, now)
-            self._update_section(
-                self.conversion_widgets,
-                state.get("conversion", {}),
-                now,
-                status,
-            )
+            if self.conversion_widgets is not None:
+                self._update_section(
+                    self.conversion_widgets,
+                    state.get("conversion", {}),
+                    now,
+                    status,
+                )
             for stage in state.get("stages", []):
                 widgets = self.stage_widgets.get(stage.get("key"))
                 if widgets:
