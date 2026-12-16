@@ -3,7 +3,7 @@ import re
 
 from maya import cmds
 
-from environments.layer_editor.constants import LAYER_SUFFIX
+from environments.layer_editor.constants import LAYER_SUFFIX, GROUP_SUFFIX
 
 # ------------ LAYER NAMING ------------
 # Every Maya layer owned by this tool ends in LAYER_SUFFIX ("_LYR"). The suffix is an internal detail:
@@ -39,6 +39,33 @@ def to_maya_name(display):
     return display + LAYER_SUFFIX
 
 
+def _is_free(layer_name, exclude=None):
+    """A layer name is free when neither it nor its group (Name_LYR_GRP) exists. The layer's own current name counts as free."""
+    if layer_name == exclude:
+        return True
+    return not cmds.objExists(layer_name) and not cmds.objExists(layer_name + GROUP_SUFFIX)
+
+
+def group_name_for(layer_name):
+    """The group of a layer: 'Wall_LYR' -> 'Wall_LYR_GRP'."""
+    return layer_name + GROUP_SUFFIX
+
+
+def unique_plain_group_name(display):
+    """A free name for a plain organizational group: 'Door' -> 'Door_GRP', or Door1_GRP, Door2_GRP... if taken."""
+    candidate = display + GROUP_SUFFIX
+    if not cmds.objExists(candidate):
+        return candidate
+    base, digits = _TRAILING_NUMBER_RE.match(display).groups()
+    width = len(digits)
+    number = int(digits) + 1 if digits else 1
+    while True:
+        candidate = f"{base}{number:0{width}d}{GROUP_SUFFIX}"
+        if not cmds.objExists(candidate):
+            return candidate
+        number += 1
+
+
 def unique_maya_name(display, exclude=None):
     """A free Maya node name for a layer shown as `display`: 'Wall' -> 'Wall_LYR'.
     If that is taken, the number goes BEFORE the suffix and counts up: Wall1_LYR, Wall2_LYR, ...
@@ -46,7 +73,7 @@ def unique_maya_name(display, exclude=None):
     `exclude` is the layer's own current name, which doesn't count as taken."""
     display = display or "layer"
     candidate = to_maya_name(display)
-    if candidate == exclude or not cmds.objExists(candidate):
+    if _is_free(candidate, exclude):
         return candidate
 
     base, digits = _TRAILING_NUMBER_RE.match(display).groups()
@@ -54,7 +81,7 @@ def unique_maya_name(display, exclude=None):
     number = int(digits) + 1 if digits else 1
     while True:
         candidate = f"{base}{number:0{width}d}{LAYER_SUFFIX}"
-        if candidate == exclude or not cmds.objExists(candidate):
+        if _is_free(candidate, exclude):
             return candidate
         number += 1
 

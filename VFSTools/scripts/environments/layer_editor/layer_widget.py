@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QWidget, QPushButton, QLineEdit, QHBoxLayout,
                                 QSizePolicy)
 
 from environments.layer_editor.layer_data import VFSLayerData
+from environments.layer_editor import layer_groups as lg
 from environments.layer_editor.utils import hex_to_rgb, rgb_to_hex, contrast_text_color
 from environments.layer_editor.constants import VISIBLE, HIDDEN, CONFIG_DROPDOWN, FOLDER_OPEN, BUG_REPORT_URL, HELP, BUG_REPORT, DRAG_HANDLE, UNDO, NEUTRAL_ROW_COLOR, LAYER_SUFFIX
 from environments.layer_editor.layer_naming import display_name, safe_node_name, unique_maya_name
@@ -123,6 +124,7 @@ class LayerNameEdit(QLineEdit):
 class LayerWidget(QWidget):
 
     IS_TEMPLATE = False     # The TEMPLATE row sets this to True (it has no Bake Test checkbox, no layer contents)
+    manager = None          # The LayerManager sets itself here: Add / Remove / Empty / Create Group go through it
 
     # ------------ SIGNALS ------------
     selected = Signal(object)           # Emitted when the layer is selected
@@ -459,6 +461,8 @@ class LayerWidget(QWidget):
         menu.addAction("Add To Layer", self.add_selection_to_layer)
         menu.addAction("Remove From Layer", self.remove_selection_from_layer)
         menu.addAction("Empty Layer", self.empty_layer)
+        if self.manager and not self.manager.layer_has_group(self):
+            menu.addAction("Create Layer Group", self.create_layer_group)      # Older layers only
         menu.addSeparator()
         menu.addAction("Delete Layer", lambda: self.delete_requested.emit(self))
         menu.addSeparator()
@@ -686,7 +690,11 @@ class LayerWidget(QWidget):
         return len(shapes)
 
     def _layer_members(self):
-        return cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        """The layer's members, without its own group: the group is only the container, so it is never counted, exported or
+        moved with the layer's contents."""
+        members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        group = lg.get_group(self.data.maya_layer_name)
+        return [m for m in members if m != group] if group else members
 
     def _layer_nodes(self, members=None):
         """Every transform in the layer: the members and everything below them (full paths, no duplicates)."""
@@ -933,7 +941,7 @@ class LayerWidget(QWidget):
     # ------------ CONTEXT MENU ACTIONS ------------
 
     def select_all(self):
-        members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        members = self._layer_members()
         all_objects = [obj for obj in members]
         for obj in members:
             descendants = cmds.listRelatives(obj, allDescendents=True, fullPath=True) or []
@@ -944,7 +952,7 @@ class LayerWidget(QWidget):
             cmds.select(clear=True)
 
     def select_sm(self):
-        members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        members = self._layer_members()
         sm_members = []
         for obj in members:
             all_nodes = [obj] + (cmds.listRelatives(obj, allDescendents=True, fullPath=True) or [])
@@ -962,7 +970,7 @@ class LayerWidget(QWidget):
 
     def select_ucx(self):
         """Select all UCX meshes in this layer."""
-        members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        members = self._layer_members()
         ucx_members = []
         for obj in members:
             children = cmds.listRelatives(obj, allDescendents=True, fullPath=True) or []
@@ -975,24 +983,18 @@ class LayerWidget(QWidget):
             cmds.select(clear=True)
 
     def add_selection_to_layer(self):
-        """Add currently selected Maya objects to this layer."""
-        selection = cmds.ls(selection=True)
-        if not selection:
-            QMessageBox.warning(self, "Add To Layer", "Nothing is currently selected.")
-            return
-        cmds.editDisplayLayerMembers(self.data.maya_layer_name, *selection)
+        """Parent the selected objects under this layer's group: they and everything below them join the layer."""
+        if self.manager:
+            self._show_problem("Add To Layer", self.manager.add_selection_to_layer(self))
 
     def remove_selection_from_layer(self):
-        """Remove currently selected Maya objects from this layer."""
-        selection = cmds.ls(selection=True)
-        if not selection:
-            QMessageBox.warning(self, "Remove From Layer", "Nothing is currently selected.")
-            return
-        cmds.editDisplayLayerMembers("defaultLayer", *selection)
+        """Unparent the selected objects from this layer's group: they and everything below them leave the layer."""
+        if self.manager:
+            self._show_problem("Remove From Layer", self.manager.remove_selection_from_layer(self))
 
     def empty_layer(self):
-        """Remove all objects from this layer."""
-        members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        """Take everything out of this layer (unparents it from the layer's group)."""
+        members = self._layer_members()
         if not members:
             QMessageBox.warning(self, "Empty Layer", "Layer is already empty.")
             return
@@ -1000,11 +1002,27 @@ class LayerWidget(QWidget):
         confirm = QMessageBox.question(
             self,
             "Empty Layer",
-            f"Remove all {count} object(s) from {self.data.display_name}?",
+            f"Remove all {count} object(s) from {self.data.display_name}?\n\nThey are moved out of the layer's group.",
             QMessageBox.Yes | QMessageBox.No
         )
-        if confirm == QMessageBox.Yes:
-            cmds.editDisplayLayerMembers("defaultLayer", *members)
+        if confirm == QMessageBox.Yes and self.manager:
+            self._show_problem("Empty Layer", self.manager.empty_layer(self))
+
+    def create_layer_group(self):
+        """Older layers have no group: make one and parent the layer's objects under it."""
+        confirm = QMessageBox.question(
+            self,
+            "Create Layer Group",
+            f"Create the group for {self.data.display_name} and parent the layer's objects under it?\n\n"
+            "This changes the hierarchy: the objects move under the new group, and anything below them joins the layer.",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if confirm == QMessageBox.Yes and self.manager:
+            self._show_problem("Create Layer Group", self.manager.create_group_for_layer(self))
+
+    def _show_problem(self, title, message):
+        if message:
+            QMessageBox.warning(self, title, message)
 
     def open_help(self):
         # TODO: Add documentation URL
@@ -1303,7 +1321,7 @@ class LayerWidget(QWidget):
         if confirm != QMessageBox.Yes:
             return
 
-        members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        members = self._layer_members()
         if not members:
             QMessageBox.warning(self, "Undo RGBm", "No objects found in this layer.")
             return
@@ -1628,6 +1646,10 @@ class LayerWidget(QWidget):
     def _export(self, report=None, rgbm_mode=None):
         self._report = report
         try:
+            # Export moves UCX meshes to the world and back: the layer groups must not see that as the user parenting things
+            if self.manager:
+                with self.manager.busy():
+                    return self._export_layer(rgbm_mode)
             return self._export_layer(rgbm_mode)
         finally:
             self._report = None
@@ -1648,7 +1670,7 @@ class LayerWidget(QWidget):
             if not Path(rgbm_folder).exists():
                 return self._fail("Export Failed", f"RGBm export path does not exist:\n{rgbm_folder}")
 
-        members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
+        members = self._layer_members()
         members = [obj for obj in members if cmds.nodeType(obj) == "transform"]
         if not members:
             return self._fail("Export Failed", f"No objects found in layer {self.data.display_name}.")

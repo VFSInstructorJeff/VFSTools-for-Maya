@@ -8,14 +8,17 @@ from maya import cmds, mel
 from maya import utils as maya_utils
 from maya.api import OpenMaya as om
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QGuiApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from environments.layer_editor.layer_data import VFSLayerData, LayerTemplate      # Import data
 from environments.layer_editor.layer_widget import LayerWidget     # Import UI
 from environments.layer_editor.constants import HIDDEN, VISIBLE    # Import icons
 from environments.layer_editor.layer_naming import (safe_node_name, display_name, to_maya_name,
-                                                    unique_maya_name, clean_layer_name)
+                                                    unique_maya_name, clean_layer_name, group_name_for,
+                                                    unique_plain_group_name)
+from environments.layer_editor import layer_groups as lg
 
 # _var is to indicate a private var
 # Putting this dict at module level so the information is saved even if the tool is closed
@@ -47,6 +50,20 @@ class LayerManager:
         self._undo_serial = 0       # Counts undo / redo events
         self._last_undo_time = 0.0
         self._dead = False          # Set when the tool is closed: queued re-syncs are dropped
+        self._pending_nodes = {}    # Nodes that got a new parent (MObjectHandle hash -> handle), handled at the next hierarchy sync
+        self._group_deleted = set() # UUIDs of layers whose group was just deleted
+        self._group_parents = {}    # group UUID -> parent UUID (None = world) as of the last sync: where a cancelled nested group goes back
+        self._hier_pending = False  # A hierarchy sync is already queued
+        self._pending_paths = set() # Paths the group watcher found changed (handled at the next hierarchy sync)
+        self._snapshots = {}        # group path -> what was under it at the last look (the watcher compares against it)
+        self._poll_timer = None
+        self._hier_serial = 0
+
+    DEBUG = False       # True: prints what the layer group detection sees (Script Editor), for tracking down problems
+
+    def _log(self, message):
+        if self.DEBUG:
+            om.MGlobal.displayInfo(f"[VFS Layer Groups] {message}")
 
     @contextlib.contextmanager
     def busy(self):
@@ -62,42 +79,63 @@ class LayerManager:
     # Pass only name and if it should be empty or if it should contain the user selection
     # `name` is the name as the tool shows it: the _LYR suffix is added here
     def create_layer(self, empty=True, name="layer1"):
-        with self.busy():
-            # The TEMPLATE LAYER's name (if set) replaces the default: Name_01, Name_02, ...
-            display = safe_node_name(self._next_template_layer_name() or name)
+        # empty=False: the selected objects are parented under the new layer's group (which is what makes them members)
+        roots = [] if empty else lg.selected_roots()
+        group = None
 
-            # Make Maya layer (named Name_LYR, or Name1_LYR... if that is taken)
-            maya_layer = cmds.createDisplayLayer(e=empty, n=unique_maya_name(display))
-            maya_layer = self._ensure_suffix(maya_layer)     # Safety net, in case Maya still changed the name
+        cmds.undoInfo(openChunk=True, chunkName="VFSCreateLayer")
+        try:
+            with self.busy():
+                # The TEMPLATE LAYER's name (if set) replaces the default: Name_01, Name_02, ...
+                display = safe_node_name(self._next_template_layer_name() or name)
 
-            # Get the maya layer UUID (best way of consistently keeping track of any changes made to a layer, since all other info is mutable)
-            uuid = cmds.ls(maya_layer, uuid=True)[0]
-            # Make VFS layer data using the Maya layer UUID and name
-            data = VFSLayerData(uuid=uuid, maya_layer_name=maya_layer)
+                # Make Maya layer (named Name_LYR, or Name1_LYR... if that or its group is taken). Always empty: the group fills it
+                maya_layer = cmds.createDisplayLayer(e=True, n=unique_maya_name(display))
+                maya_layer = self._ensure_suffix(maya_layer)     # Safety net, in case Maya still changed the name
 
-            # Read the real values Maya gave the new layer (color, visibility, mode) instead of keeping
-            # the dataclass defaults, so the widget matches what load() will read when the scene reopens
-            self._sync_from_maya(data)
+                # Its group at the world root: Name_LYR_GRP
+                group = lg.create_group(maya_layer)
 
-            # Copy the settings the user applied in the TEMPLATE LAYER over the presets
-            self.apply_template(data)
+                # Get the maya layer UUID (best way of consistently keeping track of any changes made to a layer, since all other info is mutable)
+                uuid = cmds.ls(maya_layer, uuid=True)[0]
+                # Make VFS layer data using the Maya layer UUID and name
+                data = VFSLayerData(uuid=uuid, maya_layer_name=maya_layer)
 
-            # Build the widget with the data
-            widget = LayerWidget(data)
-            # Connect LayerManager methods to LayerWidget Signals so widgets can emit signals to the manager
-            self.connect_widget(widget)
+                # Read the real values Maya gave the new layer (color, visibility, mode) instead of keeping
+                # the dataclass defaults, so the widget matches what load() will read when the scene reopens
+                self._sync_from_maya(data)
 
-            # A template that starts layers on Baked High or Low: hide the other part right away
-            widget.apply_saved_res_visibility()
+                # Copy the settings the user applied in the TEMPLATE LAYER over the presets
+                self.apply_template(data)
 
-            # Create entry layer with data from VFSLayerData and widget from LayerWidget
-            entry = {"data": data, "widget": widget}
-            # Insert at position 0 to mimick native Maya layer ordering
-            self.layers.insert(0, entry)
-            self._attach_node_callback(entry)
+                # Build the widget with the data
+                widget = LayerWidget(data)
+                # Connect LayerManager methods to LayerWidget Signals so widgets can emit signals to the manager
+                self.connect_widget(widget)
+
+                # A template that starts layers on Baked High or Low: hide the other part right away
+                widget.apply_saved_res_visibility()
+
+                # Create entry layer with data from VFSLayerData and widget from LayerWidget
+                entry = {"data": data, "widget": widget}
+                # Insert at position 0 to mimick native Maya layer ordering
+                self.layers.insert(0, entry)
+                self._attach_node_callback(entry)
+                self._update_group_parents()
+
+            # Outside busy() on purpose: the parenting is seen by the hierarchy sync, which puts the objects in the layer
+            if roots:
+                roots = [r for r in roots if r != group and not r.startswith(group + "|")]
+                if roots:
+                    try:
+                        cmds.parent(*roots, group)
+                    except RuntimeError as e:
+                        om.MGlobal.displayWarning(f"Could not move the selection under {group.split('|')[-1]}: {e}")
 
             if not empty:
                 cmds.select(clear=True)
+        finally:
+            cmds.undoInfo(closeChunk=True)
 
         return widget
 
@@ -111,6 +149,7 @@ class LayerManager:
         widget.rgbm_on_export_changed.connect(self.update_session_cache_rgbm_on_export)
         widget.setting_changed.connect(self.update_session_cache_setting)
         widget.delete_requested.connect(self._on_delete_requested)
+        widget.manager = self       # The context menu actions (Add / Remove / Empty ...) go through the manager
 
     def _on_delete_requested(self, widget):
         if self.on_delete_requested:
@@ -206,12 +245,18 @@ class LayerManager:
         with self.busy():
             # Two passes through temporary names so a layer can't collide with another layer's old name
             for i, entry in enumerate(ordered):
+                group = lg.get_group(entry["data"].maya_layer_name)
+                if group:
+                    cmds.rename(group, f"__vfs_rename_grp_{i}__")
                 entry["data"].maya_layer_name = cmds.rename(entry["data"].maya_layer_name, f"__vfs_rename_{i}__")
 
             width = max(2, len(str(len(ordered))))
             for i, entry in enumerate(ordered, 1):
                 new_name = cmds.rename(entry["data"].maya_layer_name, unique_maya_name(f"{base}_{i:0{width}d}"))
                 entry["data"].maya_layer_name = new_name
+                group = lg.get_group(new_name)
+                if group:
+                    cmds.rename(group, group_name_for(new_name))        # Name_01_LYR -> Name_01_LYR_GRP
                 entry["widget"].name_edit.setText(display_name(new_name))
                 entry["widget"].name_edit.setCursorPosition(0)
 
@@ -246,11 +291,13 @@ class LayerManager:
             cmds.undoInfo(closeChunk=True)
         mel.eval("updateLayerEditor();")      # Refresh Maya's own layer editor
 
-    def remove_layer(self, widget):
+    def remove_layer(self, widget, keep_group=False):
         """
             There are 4 steps to layer removal:
             1. Removing all callbacks associated with the layer
-            2. Removing the Maya layer (a normal, undoable Maya delete: the native layer editor updates too)
+            2. Removing the Maya layer (a normal, undoable Maya delete: the native layer editor updates too).
+               Its group stays as a plain Name_GRP group with everything in it,
+               unless keep_group is set (the group is gone already, or becomes a plain organizational group)
             3. Removing the PySide/VFS layer widget
             4. Removing the layer info from the Layer Manager
             The layer's settings are kept in the session cache / graveyard on purpose: if the deletion is undone
@@ -273,11 +320,16 @@ class LayerManager:
         # Keep ALL of the layer's settings in case the deletion is undone
         self._graveyard[uuid] = entry["data"].to_dict()
 
+        group = None if keep_group else lg.get_group(layer_name)
+
         # Remove node callbacks
         self._remove_node_callback(uuid)
 
         # Delete the Maya layer
         with self.busy():
+            if group and cmds.objExists(group):
+                # The group stays, with everything in it, as a plain organizational group: Name_LYR_GRP -> Name_GRP
+                cmds.rename(group, unique_plain_group_name(display_name(layer_name)))
             if cmds.objExists(layer_name):
                 cmds.delete(layer_name)
 
@@ -429,13 +481,26 @@ class LayerManager:
         self._global_callbacks = [
             om.MDGMessage.addNodeAddedCallback(self._on_layer_node_added, "displayLayer"),      # Also fires when a delete is undone
             om.MDGMessage.addNodeRemovedCallback(self._on_layer_node_removed, "displayLayer"),  # Also fires when a creation is undone
+            om.MDagMessage.addParentAddedCallback(self._on_parent_added),                       # Anything parented / unparented: layer groups decide membership
+            om.MDagMessage.addAllDagChangesCallback(self._on_dag_change),                       # Same, from the other angle (outliner drag & drop reports as a child added)
             om.MEventMessage.addEventCallback("Undo", self._on_undo_redo),
             om.MEventMessage.addEventCallback("Redo", self._on_undo_redo),
         ]
 
+        # Second, independent way to notice hierarchy changes (outliner drag & drop, scripts, anything): a light watcher
+        # that compares what is under each layer group. It slows itself down in big scenes.
+        self._snapshots = {}
+        if self._poll_timer is None:
+            self._poll_timer = QTimer()
+            self._poll_timer.setSingleShot(True)
+            self._poll_timer.timeout.connect(self._poll_groups)
+        self._poll_timer.start(1000)
+
     def remove_callbacks(self):
         """Remove EVERY callback this manager registered: the scene-wide ones and each layer's own."""
         self._dead = True
+        if self._poll_timer is not None:
+            self._poll_timer.stop()
         for callback_id in self._global_callbacks:
             try:
                 om.MMessage.removeCallback(callback_id)
@@ -451,6 +516,72 @@ class LayerManager:
     def _on_layer_node_removed(self, *args):
         # The node is already going away: never touch it here, just queue the re-sync
         self._request_sync()
+
+    def _poll_groups(self):
+        """The watcher. Never raises: a hiccup here must not bother the user's Maya."""
+        if self._dead:
+            return
+        started = time.perf_counter()
+        try:
+            self._poll_group_changes()
+        except Exception as e:      # noqa: BLE001
+            self._log(f"watcher error: {e}")
+        elapsed = time.perf_counter() - started
+        # Look again soon, but spend at most ~5% of the time on it (heavy scenes are checked less often)
+        self._poll_timer.start(int(max(400, min(5000, elapsed * 1000 * 20))))
+
+    def _poll_group_changes(self):
+        if self._busy or self._hier_pending:
+            return
+        try:
+            if om.MFileIO.isReadingFile() or om.MFileIO.isNewingFile():
+                return
+        except AttributeError:
+            pass
+
+        group_map = self._group_map()
+        snapshots = {group: frozenset(lg.descendants(group)) for group in group_map}
+        previous, self._snapshots = self._snapshots, snapshots
+
+        # Right after an undo / redo the scene is shown as it is (see _run_hierarchy): just take the new picture
+        if time.monotonic() - self._last_undo_time < 2.0:
+            return
+
+        changed = False
+        for group, layer in group_map.items():
+            before = previous.get(group)
+            if before is None or before == snapshots[group]:
+                continue
+            changed = True
+            self._log(f"watcher: contents of {group} changed")
+            self._pending_paths.add(group)
+            self._pending_paths.update(snapshots[group] - before)       # What came in
+            self._pending_paths.update(cmds.editDisplayLayerMembers(layer, q=True, fullNames=True) or [])     # What may have left
+        if changed:
+            self._request_hierarchy_sync()
+
+    def _on_dag_change(self, msg_type, child, parent, client_data=None):
+        if msg_type in (om.MDagMessage.kParentAdded, om.MDagMessage.kChildAdded):
+            self._on_parent_added(child, parent)
+
+    def _on_parent_added(self, child, parent, client_data=None):
+        if self._busy or self._dead:
+            return
+        try:
+            if om.MFileIO.isReadingFile() or om.MFileIO.isNewingFile():     # Opening / importing: thousands of events, nothing to do
+                return
+        except AttributeError:
+            pass
+        handle = om.MObjectHandle(child)
+        self._pending_nodes[handle.hashCode()] = handle
+        self._log("parent event")
+        self._request_hierarchy_sync()
+
+    def _on_group_about_to_delete(self, layer_uuid):
+        if self._busy or self._dead:
+            return
+        self._group_deleted.add(layer_uuid)
+        self._request_hierarchy_sync()
 
     def _on_undo_redo(self, *args):
         # Only remembered, the layer callbacks above already queued whatever needs syncing.
@@ -481,6 +612,361 @@ class LayerManager:
         except RuntimeError:
             pass    # Widgets already deleted during tool shutdown / scene switch, safe to ignore
 
+    # ------------ LAYER GROUPS (hierarchy = membership) ------------
+    # Name_LYR owns Name_LYR_GRP at the world root. Parent something under the group and it (and everything below it)
+    # is in the layer; unparent it and it goes back to the defaultLayer. Layers are only ever made by the tool, never
+    # from the hierarchy. A LYR_GRP parented under another LYR_GRP is merged into that layer (see _merge_group).
+
+    def _request_hierarchy_sync(self):
+        """Queue ONE hierarchy sync for when Maya is idle (many parent events collapse into a single pass)."""
+        if self._busy or self._dead or self._hier_pending:
+            return
+        self._hier_pending = True
+        self._hier_serial = self._undo_serial
+        maya_utils.executeDeferred(self._run_hierarchy)
+
+    def _run_hierarchy(self):
+        self._hier_pending = False
+        if self._dead:
+            return
+        # Same rule as _run_sync: a change that came from undo / redo is shown as it is (the layer membership is part of
+        # the undo queue already, "correcting" it would fight the user's Ctrl+Z)
+        from_undo = (self._undo_serial != self._hier_serial) or (time.monotonic() - self._last_undo_time < 0.5)
+        handles = list(self._pending_nodes.values())
+        extra_paths = list(self._pending_paths)
+        orphans = list(self._group_deleted)
+        self._pending_nodes.clear()
+        self._pending_paths.clear()
+        self._group_deleted.clear()
+        self._log(f"hierarchy sync: {len(handles)} node event(s), {len(extra_paths)} watcher path(s), undo={from_undo}")
+
+        try:
+            if not from_undo and any(lg.get_group_uuid(e["data"].maya_layer_name) for e in self.layers):
+                removed = self._delete_orphaned_layers(orphans)
+                removed += self._merge_nested_groups()
+                self._apply_hierarchy_membership(handles, extra_paths)
+                self._sync_group_names()
+                if removed and self.on_layers_changed:
+                    self.on_layers_changed([], removed)
+            self._update_group_parents()
+        except RuntimeError:
+            pass    # Widgets already deleted during tool shutdown / scene switch, safe to ignore
+
+    def _group_map(self):
+        """{full path of the group: layer name} for every layer whose group exists."""
+        result = {}
+        for entry in self.layers:
+            layer = entry["data"].maya_layer_name
+            if cmds.objExists(layer):
+                group = lg.get_group(layer)
+                if group:
+                    result[group] = layer
+        return result
+
+    def _update_group_parents(self):
+        """Remember where each group sits, so a nested group that is cancelled can go back."""
+        parents = {}
+        for group in self._group_map():
+            parent = lg.parent_of(group)
+            parents[cmds.ls(group, uuid=True)[0]] = cmds.ls(parent, uuid=True)[0] if parent else None
+        self._group_parents = parents
+
+    def _apply_hierarchy_membership(self, handles, extra_paths=()):
+        paths = list(extra_paths)
+        for handle in handles:
+            if handle.isValid() and handle.isAlive():
+                try:
+                    paths.append(om.MDagPath.getAPathTo(handle.object()).fullPathName())
+                except RuntimeError:
+                    pass
+        self._apply_membership_for_paths(paths)
+
+    def reconcile_membership(self):
+        """Full pass: every layer with a group gets exactly what is under its group (the Resync button). Slower than the
+        automatic pass, which only looks at what was just parented."""
+        group_map = self._group_map()
+        if not group_map:
+            return
+        paths = list(group_map)
+        for layer in set(group_map.values()):
+            paths += cmds.editDisplayLayerMembers(layer, q=True, fullNames=True) or []      # Members that left the group
+        self._apply_membership_for_paths(paths)
+
+    def _apply_membership_for_paths(self, paths):
+        """Put the nodes (and everything below them) in the layer of the group they are under, or back in the
+        defaultLayer when they are not under a layer group. Layers without a group are never touched."""
+        if not paths:
+            return
+
+        group_map = self._group_map()
+        linked = {e["data"].maya_layer_name for e in self.layers if lg.get_group_uuid(e["data"].maya_layer_name)}
+        if not group_map and not linked:
+            return
+
+        nodes, seen = [], set()
+        for path in paths:
+            if not cmds.objExists(path):
+                continue
+            for node in [path] + lg.descendants(path):
+                if node not in seen:
+                    seen.add(node)
+                    nodes.append(node)
+
+        targets = {}    # layer name -> nodes that have to go there
+        for node in nodes:
+            # A layer group is a member of its own layer (and never leaves it); everything else follows its nearest group
+            owner = node if node in group_map else next((a for a in lg.ancestors(node) if a in group_map), None)
+            current = lg.current_layer(node)
+            if owner:
+                wanted = group_map[owner]
+                if current != wanted:
+                    targets.setdefault(wanted, []).append(node)
+            elif current in linked:
+                targets.setdefault("defaultLayer", []).append(node)
+
+        if not targets:
+            return
+        cmds.undoInfo(openChunk=True, chunkName="VFSLayerMembership")
+        try:
+            with self.busy():
+                for layer, layer_nodes in targets.items():
+                    try:
+                        cmds.editDisplayLayerMembers(layer, *layer_nodes, noRecurse=True)
+                    except RuntimeError:
+                        for node in layer_nodes:        # One bad node (referenced, locked...) must not block the rest
+                            try:
+                                cmds.editDisplayLayerMembers(layer, node, noRecurse=True)
+                            except RuntimeError:
+                                pass
+        finally:
+            cmds.undoInfo(closeChunk=True)
+
+    def _delete_orphaned_layers(self, layer_uuids):
+        """A layer group was deleted in the outliner (its children went with it): its layer goes too."""
+        removed = []
+        for layer_uuid in layer_uuids:
+            entry = next((e for e in self.layers if e["data"].uuid == layer_uuid), None)
+            if entry is None:
+                continue
+            layer = entry["data"].maya_layer_name
+            if not cmds.objExists(layer) or lg.get_group(layer):
+                continue    # The group is back (or was never gone)
+            cmds.undoInfo(openChunk=True, chunkName="VFSDeleteLayerWithGroup")
+            try:
+                self.remove_layer(entry["widget"], keep_group=True)
+            finally:
+                cmds.undoInfo(closeChunk=True)
+            removed.append(layer)
+        return removed
+
+    def _merge_nested_groups(self):
+        """A layer group parented under another layer group: ask, then merge it into the outer layer (or put it back)."""
+        removed = []
+        for _ in range(50):     # Safety net
+            group_map = self._group_map()
+            nested = []
+            for group, layer in group_map.items():
+                owner = next((a for a in lg.ancestors(group) if a in group_map), None)
+                if owner:
+                    nested.append((group.count("|"), group, layer, group_map[owner]))
+            if not nested:
+                break
+            _, group, layer, outer_layer = min(nested)      # Outermost first
+            if self._confirm_merge(layer, outer_layer):
+                removed.append(self._merge_group(group, layer, outer_layer))
+            else:
+                if not self._restore_group_parent(group):
+                    break
+        return removed
+
+    @staticmethod
+    def _confirm_merge(layer, outer_layer):
+        inner, outer = display_name(layer), display_name(outer_layer)
+        answer = QMessageBox.question(
+            QApplication.activeWindow(), "Merge Layer Group",
+            f"'{inner}' was parented under the '{outer}' layer group.\n\n"
+            f"All of its contents will be moved to the '{outer}' layer, and the '{inner}' layer will be deleted. "
+            f"'{inner}' becomes a regular group that is only there to organize the hierarchy.\n\nContinue?",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+        return answer == QMessageBox.Yes
+
+    def _merge_group(self, group, layer, outer_layer):
+        """Everything under `group` (and the group) joins the outer layer, the inner layer is deleted, the group is renamed
+        Name_GRP. One undo step. Returns the deleted layer's name."""
+        entry = next(e for e in self.layers if e["data"].maya_layer_name == layer)
+        display = display_name(layer)
+        group_uuid = cmds.ls(group, uuid=True)[0]
+        contents = [group] + lg.descendants(group)
+
+        cmds.undoInfo(openChunk=True, chunkName="VFSMergeLayerGroup")
+        try:
+            with self.busy():
+                cmds.editDisplayLayerMembers(outer_layer, *contents, noRecurse=True)
+            self.remove_layer(entry["widget"], keep_group=True)
+            with self.busy():
+                cmds.rename(cmds.ls(group_uuid, long=True)[0], unique_plain_group_name(display))
+        finally:
+            cmds.undoInfo(closeChunk=True)
+        return layer
+
+    def _restore_group_parent(self, group):
+        """The user cancelled the merge: put the group back where it was before it was parented."""
+        group_uuid = cmds.ls(group, uuid=True)[0]
+        previous = self._group_parents.get(group_uuid)
+        previous = (cmds.ls(previous, long=True) or [None])[0] if previous else None
+        cmds.undoInfo(openChunk=True, chunkName="VFSCancelLayerGroupMove")
+        try:
+            with self.busy():
+                try:
+                    if previous:
+                        cmds.parent(group, previous)
+                    else:
+                        cmds.parent(group, world=True)
+                except RuntimeError:
+                    om.MGlobal.displayWarning("Could not put the layer group back where it was.")
+                    return False
+        finally:
+            cmds.undoInfo(closeChunk=True)
+        return True
+
+    def _sync_group_names(self):
+        """Every group is named after its layer: Name_LYR -> Name_LYR_GRP. A group renamed by hand gets its name back."""
+        todo = []
+        for entry in self.layers:
+            layer = entry["data"].maya_layer_name
+            if not cmds.objExists(layer):
+                continue
+            group = lg.get_group(layer)
+            if not group:
+                continue
+            wanted = group_name_for(layer)
+            if re.fullmatch(re.escape(wanted) + r"\d*", group.split("|")[-1]):     # Maya's own numbering is accepted
+                continue
+            todo.append((cmds.ls(group, uuid=True)[0], wanted))
+        if not todo:
+            return
+        cmds.undoInfo(openChunk=True, chunkName="VFSGroupNames")
+        try:
+            with self.busy():
+                # Two passes through temporary names so a group can't collide with another group's old name
+                for i, (group_uuid, _) in enumerate(todo):
+                    try:
+                        cmds.rename(cmds.ls(group_uuid, long=True)[0], f"__vfs_group_{i}__")
+                    except RuntimeError:
+                        pass    # Referenced / locked
+                for group_uuid, wanted in todo:
+                    try:
+                        cmds.rename(cmds.ls(group_uuid, long=True)[0], wanted)
+                    except RuntimeError:
+                        pass
+        finally:
+            cmds.undoInfo(closeChunk=True)
+
+    # ---- Context menu actions (each returns an error message to show, or None) ----
+
+    def add_selection_to_layer(self, widget):
+        """Parent the selection under the layer's group: it and everything below it joins the layer."""
+        layer = widget.data.maya_layer_name
+        group = lg.get_group(layer)
+        if not group:       # Older layer without a group: membership only
+            nodes = lg.selection_with_descendants()
+            if not nodes:
+                return "Nothing is currently selected."
+            cmds.editDisplayLayerMembers(layer, *nodes, noRecurse=True)
+            return None
+
+        if not cmds.ls(selection=True):
+            return "Nothing is currently selected."
+        roots = lg.selected_roots(outside=group)
+        if not roots:
+            return "The selected objects are already in this layer."
+        cmds.undoInfo(openChunk=True, chunkName="VFSAddToLayer")
+        try:
+            cmds.parent(*roots, group)
+        except RuntimeError as e:
+            return f"Maya could not parent the selection under the layer group:\n{e}"
+        finally:
+            cmds.undoInfo(closeChunk=True)
+        return None
+
+    def remove_selection_from_layer(self, widget):
+        """Unparent the selection from the layer's group (to the world): it and everything below it leaves the layer."""
+        layer = widget.data.maya_layer_name
+        group = lg.get_group(layer)
+        if not group:       # Older layer without a group: membership only
+            nodes = lg.selection_with_descendants()
+            if not nodes:
+                return "Nothing is currently selected."
+            cmds.editDisplayLayerMembers("defaultLayer", *nodes, noRecurse=True)
+            return None
+
+        if not cmds.ls(selection=True):
+            return "Nothing is currently selected."
+        roots = lg.selected_roots(within=group)
+        if not roots:
+            return "None of the selected objects are in this layer."
+        cmds.undoInfo(openChunk=True, chunkName="VFSRemoveFromLayer")
+        try:
+            cmds.parent(*roots, world=True)
+        except RuntimeError as e:
+            return f"Maya could not unparent the selection:\n{e}"
+        finally:
+            cmds.undoInfo(closeChunk=True)
+        return None
+
+    def empty_layer(self, widget):
+        """Unparent everything directly under the layer's group (to the world)."""
+        layer = widget.data.maya_layer_name
+        group = lg.get_group(layer)
+        if not group:       # Older layer without a group
+            members = cmds.editDisplayLayerMembers(layer, q=True, fullNames=True) or []
+            if members:
+                cmds.editDisplayLayerMembers("defaultLayer", *members)
+            return None
+        children = cmds.listRelatives(group, children=True, type="transform", fullPath=True) or []
+        if children:
+            cmds.undoInfo(openChunk=True, chunkName="VFSEmptyLayer")
+            try:
+                cmds.parent(*children, world=True)
+            except RuntimeError as e:
+                return f"Maya could not unparent the objects:\n{e}"
+            finally:
+                cmds.undoInfo(closeChunk=True)
+        return None
+
+    def layer_has_group(self, widget):
+        return lg.get_group(widget.data.maya_layer_name) is not None
+
+    def create_group_for_layer(self, widget):
+        """For layers made before layer groups existed: make the layer's group and parent its objects under it."""
+        entry = next((x for x in self.layers if x["widget"] == widget), None)
+        layer = widget.data.maya_layer_name
+        if entry is None or lg.get_group(layer):
+            return None
+
+        members = cmds.editDisplayLayerMembers(layer, q=True, fullNames=True) or []
+        transforms = [m for m in members if cmds.objectType(m, isAType="transform")]
+        chosen = set(transforms)
+        group_map = self._group_map()
+        roots = [t for t in transforms if t not in group_map and not any(a in chosen for a in lg.ancestors(t))]
+
+        cmds.undoInfo(openChunk=True, chunkName="VFSCreateLayerGroup")
+        try:
+            with self.busy():
+                lg.create_group(layer)
+                self._remove_node_callback(entry["data"].uuid)
+                self._attach_node_callback(entry)
+                self._update_group_parents()
+            if roots:       # Not busy: the hierarchy sync puts everything below them in the layer too
+                group = lg.get_group(layer)
+                try:
+                    cmds.parent(*roots, group)
+                except RuntimeError as e:
+                    return f"The group was made, but Maya could not parent some objects under it:\n{e}"
+        finally:
+            cmds.undoInfo(closeChunk=True)
+        return None
+
     # ------------ NODE CALLBACKS (one set per layer) ------------
 
     def _attach_node_callback(self, entry):
@@ -501,7 +987,21 @@ class LayerManager:
                 lambda node, old_name, cd: self._on_node_renamed(node, old_name, data, entry["widget"])
             )
 
-            self._attr_callbacks[data.uuid] = (attr_cb_id, name_cb_id)
+            ids = [attr_cb_id, name_cb_id]
+
+            # The layer's group: tell us when it is deleted (the layer goes with it) or renamed (the name is put back)
+            group = lg.get_group(data.maya_layer_name)
+            if group:
+                group_sel = om.MSelectionList()
+                group_sel.add(group)
+                group_node = group_sel.getDependNode(0)
+                layer_uuid = data.uuid
+                ids.append(om.MNodeMessage.addNodeAboutToDeleteCallback(
+                    group_node, lambda node, modifier, cd: self._on_group_about_to_delete(layer_uuid)))
+                ids.append(om.MNodeMessage.addNameChangedCallback(
+                    group_node, lambda node, old_name, cd: self._request_hierarchy_sync()))
+
+            self._attr_callbacks[data.uuid] = tuple(ids)
         except Exception as e:
             print(f"Failed to attach callback to {data.maya_layer_name}: {e}")
 
@@ -554,6 +1054,8 @@ class LayerManager:
             # Renamed in Maya's own editor without the suffix (or Maya numbered it: Wall_LYR1): queue a fix
             if self._can_rename(new_name) and clean_layer_name(new_name) != new_name:
                 self._request_sync()
+            else:
+                self._request_hierarchy_sync()      # The group follows the layer's name
         except RuntimeError:
             pass  # Widget already deleted during tool shutdown, safe to ignore
 
@@ -735,6 +1237,13 @@ class LayerManager:
             self.layers.append(entry)
             widgets.append(entry["widget"])
 
+        self._pending_nodes.clear()
+        self._pending_paths.clear()
+        self._group_deleted.clear()
+        self._snapshots = {}
+        self._sync_group_names()
+        self._update_group_parents()
+
         return widgets
 
     def _saved_for(self, uuid, saved):
@@ -742,7 +1251,7 @@ class LayerManager:
         (undo brings it back exactly as it was), then what the scene's fileInfo says."""
         return self._graveyard.pop(uuid, None) or saved.get(uuid)
 
-    def resync(self, enforce_suffix=True):
+    def resync(self, enforce_suffix=True, reconcile=False):
         """Make the tool match the layers that actually exist in Maya (layers deleted, restored with undo,
         created, renamed or reordered anywhere in Maya). Runs by itself from the Maya callbacks, and from the Resync button:
             1. rows whose Maya layer is gone are removed (the layer's settings are kept in case it comes back)
@@ -785,6 +1294,13 @@ class LayerManager:
 
         # 4. Maya's order: highest displayOrder first, like load()
         self.layers.sort(key=lambda e: cmds.getAttr(f"{e['data'].maya_layer_name}.displayOrder"), reverse=True)
+
+        # 5. Groups follow their layer's name (Name_LYR -> Name_LYR_GRP)
+        if enforce_suffix:
+            self._sync_group_names()
+        if reconcile:
+            self.reconcile_membership()
+        self._update_group_parents()
 
         return added, removed
 

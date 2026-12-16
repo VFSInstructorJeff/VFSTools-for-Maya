@@ -285,7 +285,7 @@ class MainWindow(mixin, QWidget):
 
     def resync_layers(self):
         """Make the list match Maya's layers (see LayerManager.resync)."""
-        added, removed = self.layer_manager.resync()
+        added, removed = self.layer_manager.resync(reconcile=True)
         self._sync_layout_order()
         self._update_export_buttons()
 

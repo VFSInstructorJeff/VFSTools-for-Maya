@@ -15,6 +15,11 @@ TEMPLATE_LAYER_UUID = "__vfs_template_layer__"
 # Internal suffix of every Maya layer made/managed by the tool. Never shown in the tool itself (see layer_naming.py)
 LAYER_SUFFIX = "_LYR"
 
+# ---- LAYER GROUPS ----
+# Every layer made by the tool owns a group in the hierarchy: Name_LYR -> Name_LYR_GRP. What is parented under it is in the layer.
+GROUP_SUFFIX = "_GRP"
+GROUP_UUID_ATTR = "vfsGroupUUID"    # String attribute on the layer node: the UUID of its group (survives renames and saves)
+
 # ---- DIRECTORIES ----
 from core.paths import ICON_DIR  # <module root>/icons
 
