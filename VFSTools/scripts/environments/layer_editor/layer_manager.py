@@ -8,6 +8,11 @@ from maya import cmds, mel
 from maya import utils as maya_utils
 from maya.api import OpenMaya as om
 
+try:
+    from maya import OpenMaya as om1      # MFileIO (is a file being opened / created?) only exists in the old API
+except ImportError:
+    om1 = None
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -54,6 +59,7 @@ class LayerManager:
         self._group_deleted = set() # UUIDs of layers whose group was just deleted
         self._group_parents = {}    # group UUID -> parent UUID (None = world) as of the last sync: where a cancelled nested group goes back
         self._hier_pending = False  # A hierarchy sync is already queued
+        self._groups_dying = set()  # UUIDs of groups being deleted right now (their layer is deleted in the same step)
         self._pending_paths = set() # Paths the group watcher found changed (handled at the next hierarchy sync)
         self._snapshots = {}        # group path -> what was under it at the last look (the watcher compares against it)
         self._poll_timer = None
@@ -533,15 +539,14 @@ class LayerManager:
     def _poll_group_changes(self):
         if self._busy or self._hier_pending:
             return
-        try:
-            if om.MFileIO.isReadingFile() or om.MFileIO.isNewingFile():
-                return
-        except AttributeError:
-            pass
+        if self._file_io_active():
+            return
 
         group_map = self._group_map()
         snapshots = {group: frozenset(lg.descendants(group)) for group in group_map}
         previous, self._snapshots = self._snapshots, snapshots
+        if set(previous) != set(snapshots):         # A group appeared / disappeared (undo, redo...): re-link it
+            self._repair_group_links()
 
         # Right after an undo / redo the scene is shown as it is (see _run_hierarchy): just take the new picture
         if time.monotonic() - self._last_undo_time < 2.0:
@@ -561,27 +566,96 @@ class LayerManager:
             self._request_hierarchy_sync()
 
     def _on_dag_change(self, msg_type, child, parent, client_data=None):
-        if msg_type in (om.MDagMessage.kParentAdded, om.MDagMessage.kChildAdded):
-            self._on_parent_added(child, parent)
+        try:
+            if msg_type in (om.MDagMessage.kParentAdded, om.MDagMessage.kChildAdded):
+                self._on_parent_added(child, parent)
+        except Exception as e:      # noqa: BLE001
+            self._log(f"dag change ignored: {e}")
 
     def _on_parent_added(self, child, parent, client_data=None):
         if self._busy or self._dead:
             return
+        if self._file_io_active():      # Opening / importing: thousands of events, nothing to do
+            return
         try:
-            if om.MFileIO.isReadingFile() or om.MFileIO.isNewingFile():     # Opening / importing: thousands of events, nothing to do
-                return
-        except AttributeError:
-            pass
-        handle = om.MObjectHandle(child)
-        self._pending_nodes[handle.hashCode()] = handle
+            # Maya hands DAG callbacks the child as an MDagPath (not an MObject): keep the node itself, the path changes
+            node = child.node() if hasattr(child, "node") else child
+            handle = om.MObjectHandle(node)
+            self._pending_nodes[handle.hashCode()] = handle
+        except Exception as e:      # noqa: BLE001  A callback must never print errors into the user's Maya
+            self._log(f"parent event ignored ({type(child).__name__}): {e}")
+            return
         self._log("parent event")
         self._request_hierarchy_sync()
 
-    def _on_group_about_to_delete(self, layer_uuid):
-        if self._busy or self._dead:
+    @staticmethod
+    def _any_true(checks):
+        """True when any of the (module, class name, function name) checks says so. Missing ones are skipped: which of
+        these exist depends on the Maya version."""
+        for module, class_name, function_name in checks:
+            owner = getattr(module, class_name, None) if module else None
+            check = getattr(owner, function_name, None)
+            try:
+                if check and check():
+                    return True
+            except RuntimeError:
+                pass
+        return False
+
+    def _file_io_active(self):
+        """A scene is being opened, imported, referenced or created: nodes appear / disappear without the user doing it."""
+        return self._any_true([(om1, "MFileIO", "isReadingFile"), (om1, "MFileIO", "isNewingFile"),
+                               (om, "MFileIO", "isReadingFile"), (om, "MFileIO", "isNewingFile")])
+
+    def _scene_changing(self):
+        """Also true while Maya undoes / redoes: nodes disappear there without the user deleting them."""
+        return self._file_io_active() or self._any_true([
+            (om, "MGlobal", "isUndoing"), (om, "MGlobal", "isRedoing"),
+            (om1, "MGlobal", "isUndoing"), (om1, "MGlobal", "isRedoing")])
+
+    def _on_group_about_to_delete(self, layer_uuid, modifier=None):
+        """A layer group is being deleted (outliner, script...). Its children go with it, so its layer goes too: the layer's
+        deletion is added to Maya's OWN deletion (the modifier), so one Ctrl+Z brings back the group, the layer and the membership."""
+        if self._busy or self._dead or self._scene_changing():
             return
+        entry = next((e for e in self.layers if e["data"].uuid == layer_uuid), None)
+        if entry is None:
+            return
+        layer = entry["data"].maya_layer_name
+        group_uuid = lg.get_group_uuid(layer)
+        if group_uuid:
+            self._groups_dying.add(group_uuid)
+        if modifier is not None and cmds.objExists(layer):
+            try:
+                sel = om.MSelectionList()
+                sel.add(layer)
+                modifier.deleteNode(sel.getDependNode(0))
+                self._log(f"group of {layer} deleted: layer deleted in the same step")
+            except RuntimeError as e:
+                self._log(f"could not add the layer deletion to the group deletion: {e}")
+        # Fallback (the layer is still there, e.g. the modifier was refused): the hierarchy sync deletes it, as its own step
         self._group_deleted.add(layer_uuid)
         self._request_hierarchy_sync()
+
+    def _on_layer_about_to_delete(self, layer_uuid, modifier=None):
+        """A layer is being deleted by someone else (Maya's layer editor, a script): its group stops being a layer group.
+        It becomes Name_GRP in the same undo step, so Ctrl+Z restores both."""
+        if self._busy or self._dead or self._scene_changing() or modifier is None:
+            return
+        entry = next((e for e in self.layers if e["data"].uuid == layer_uuid), None)
+        if entry is None:
+            return
+        layer = entry["data"].maya_layer_name
+        group = lg.get_group(layer)
+        if not group or lg.get_group_uuid(layer) in self._groups_dying:      # No group, or it is going away with the layer
+            return
+        try:
+            sel = om.MSelectionList()
+            sel.add(group)
+            modifier.renameNode(sel.getDependNode(0), unique_plain_group_name(display_name(layer)))
+            self._log(f"layer {layer} deleted: its group renamed in the same step")
+        except RuntimeError as e:
+            self._log(f"could not rename the group of {layer}: {e}")
 
     def _on_undo_redo(self, *args):
         # Only remembered, the layer callbacks above already queued whatever needs syncing.
@@ -607,6 +681,7 @@ class LayerManager:
         from_undo = (self._undo_serial != self._sync_serial) or (time.monotonic() - self._last_undo_time < 0.5)
         try:
             added, removed = self.resync(enforce_suffix=not from_undo)
+            self._repair_group_links()
             if self.on_layers_changed:
                 self.on_layers_changed(added, removed)
         except RuntimeError:
@@ -639,6 +714,11 @@ class LayerManager:
         self._pending_paths.clear()
         self._group_deleted.clear()
         self._log(f"hierarchy sync: {len(handles)} node event(s), {len(extra_paths)} watcher path(s), undo={from_undo}")
+        self._groups_dying.clear()
+        try:
+            self._repair_group_links()
+        except RuntimeError:
+            pass
 
         try:
             if not from_undo and any(lg.get_group_uuid(e["data"].maya_layer_name) for e in self.layers):
@@ -651,6 +731,19 @@ class LayerManager:
             self._update_group_parents()
         except RuntimeError:
             pass    # Widgets already deleted during tool shutdown / scene switch, safe to ignore
+
+    def _repair_group_links(self):
+        """Make sure every layer that has a group is listening to it. After an undo / redo the layer and its group can come
+        back at different moments; this re-attaches whatever is missing (it only registers callbacks: nothing to undo)."""
+        for entry in self.layers:
+            layer = entry["data"].maya_layer_name
+            if not cmds.objExists(layer):
+                continue
+            expected = 5 if lg.get_group(layer) else 3
+            if len(self._attr_callbacks.get(entry["data"].uuid, ())) != expected:
+                self._remove_node_callback(entry["data"].uuid)
+                self._attach_node_callback(entry)
+                self._log(f"re-linked {layer}")
 
     def _group_map(self):
         """{full path of the group: layer name} for every layer whose group exists."""
@@ -987,7 +1080,12 @@ class LayerManager:
                 lambda node, old_name, cd: self._on_node_renamed(node, old_name, data, entry["widget"])
             )
 
-            ids = [attr_cb_id, name_cb_id]
+            layer_uuid = data.uuid
+            # Layer deleted (in Maya's own layer editor, ...): its group becomes a plain Name_GRP in the SAME undo step
+            layer_delete_cb_id = om.MNodeMessage.addNodeAboutToDeleteCallback(
+                node, lambda node, modifier, cd: self._on_layer_about_to_delete(layer_uuid, modifier))
+
+            ids = [attr_cb_id, name_cb_id, layer_delete_cb_id]
 
             # The layer's group: tell us when it is deleted (the layer goes with it) or renamed (the name is put back)
             group = lg.get_group(data.maya_layer_name)
@@ -995,9 +1093,8 @@ class LayerManager:
                 group_sel = om.MSelectionList()
                 group_sel.add(group)
                 group_node = group_sel.getDependNode(0)
-                layer_uuid = data.uuid
                 ids.append(om.MNodeMessage.addNodeAboutToDeleteCallback(
-                    group_node, lambda node, modifier, cd: self._on_group_about_to_delete(layer_uuid)))
+                    group_node, lambda node, modifier, cd: self._on_group_about_to_delete(layer_uuid, modifier)))
                 ids.append(om.MNodeMessage.addNameChangedCallback(
                     group_node, lambda node, old_name, cd: self._request_hierarchy_sync()))
 
