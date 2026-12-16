@@ -24,6 +24,7 @@ from environments.layer_editor.layer_naming import (safe_node_name, display_name
                                                     unique_maya_name, clean_layer_name, group_name_for,
                                                     unique_plain_group_name)
 from environments.layer_editor import layer_groups as lg
+from environments.layer_editor import settings
 
 # _var is to indicate a private var
 # Putting this dict at module level so the information is saved even if the tool is closed
@@ -40,6 +41,8 @@ class LayerManager:
 
     def __init__(self):
         self.layers = []
+        self.auto_groups = settings.get(settings.AUTO_GROUPS)             # Off: native Maya layer / group behaviour
+        self.template_enabled = settings.get(settings.TEMPLATE_LAYER)
         self.selected_entries = []        # Selected layers, in the order they are listed (top to bottom)
         self.anchor_entry = None          # Where Shift+click ranges start from
         self.on_selection_changed = None  # Optional callback so the UI can update (e.g. the Export Selected button)
@@ -86,7 +89,8 @@ class LayerManager:
     # `name` is the name as the tool shows it: the _LYR suffix is added here
     def create_layer(self, empty=True, name="layer1"):
         # empty=False: the selected objects are parented under the new layer's group (which is what makes them members)
-        roots = [] if empty else lg.selected_roots()
+        roots = lg.selected_roots() if not empty and self.auto_groups else []
+        members = [] if empty or self.auto_groups else cmds.ls(selection=True, long=True, type="dagNode")
         group = None
 
         cmds.undoInfo(openChunk=True, chunkName="VFSCreateLayer")
@@ -100,7 +104,10 @@ class LayerManager:
                 maya_layer = self._ensure_suffix(maya_layer)     # Safety net, in case Maya still changed the name
 
                 # Its group at the world root: Name_LYR_GRP
-                group = lg.create_group(maya_layer)
+                if self.auto_groups:
+                    group = lg.create_group(maya_layer)
+                elif members:       # Native "new layer from selection": the selected objects, nothing is re-parented
+                    cmds.editDisplayLayerMembers(maya_layer, *members, noRecurse=True)
 
                 # Get the maya layer UUID (best way of consistently keeping track of any changes made to a layer, since all other info is mutable)
                 uuid = cmds.ls(maya_layer, uuid=True)[0]
@@ -138,12 +145,52 @@ class LayerManager:
                     except RuntimeError as e:
                         om.MGlobal.displayWarning(f"Could not move the selection under {group.split('|')[-1]}: {e}")
 
-            if not empty:
-                cmds.select(clear=True)
+            if self.auto_groups:
+                self.apply_group_structure(maya_layer, data.baked)      # Baked: HIGH_GRP / LOW_GRP
+                if not empty:
+                    cmds.select(clear=True)
         finally:
             cmds.undoInfo(closeChunk=True)
 
         return widget
+
+    # ------------ GROUP STRUCTURE (BKD / TLD) ------------
+
+    def apply_group_structure(self, layer, baked, nodes=None):
+        """Baked: HIGH_GRP / LOW_GRP under the layer group, with the contents (or just `nodes`) sorted into them.
+        Tiled: everything directly under the layer group. Layers without a group are left alone."""
+        group = lg.get_group(layer) if self.auto_groups else None
+        if not group:
+            return
+        selection = cmds.ls(selection=True, long=True) or []
+        selection = cmds.ls(selection, uuid=True) if selection else []       # Paths change when re-parented
+        cmds.undoInfo(openChunk=True, chunkName="VFSLayerGroupStructure")
+        try:
+            with self.busy():
+                if baked:
+                    lg.distribute(layer, group, nodes)
+                else:
+                    lg.flatten(group)
+                selection = cmds.ls(selection, long=True) if selection else []
+                if selection:
+                    cmds.select(selection, replace=True)
+                else:
+                    cmds.select(clear=True)
+        finally:
+            cmds.undoInfo(closeChunk=True)
+
+    def set_auto_groups(self, enabled):
+        """Turned on / off in the Configuration window. The scene is left as it is: only later actions are affected."""
+        self.auto_groups = bool(enabled)
+        self._pending_nodes.clear()
+        self._pending_paths.clear()
+        self._group_deleted.clear()
+        self._groups_dying.clear()
+        self._snapshots = {}
+        for entry in self.layers:       # Re-register: the group callbacks only exist while the option is on
+            self._remove_node_callback(entry["data"].uuid)
+            self._attach_node_callback(entry)
+        self._update_group_parents()
 
     def connect_widget(self, widget):
         """Connect a LayerWidget's signals to the manager (selection + session cache)."""
@@ -171,7 +218,7 @@ class LayerManager:
     def _next_template_layer_name(self):
         """Next free 'Name_NN' (as shown in the tool, no suffix) for a new layer, or None if the TEMPLATE LAYER has no name."""
         base = self._safe_node_name(self.template.applied.get("layer_name", ""))
-        if not base:
+        if not base or not self.template_enabled:
             return None
         pattern = re.compile(rf"^{re.escape(base)}_(\d+)$")
         # Compare the names as the tool shows them (without the _LYR suffix)
@@ -184,7 +231,7 @@ class LayerManager:
     def apply_template(self, data):
         """New layers: copy the applied TEMPLATE LAYER settings onto this layer's data AND its Maya node.
         Settings the user never set are left alone (normal presets)."""
-        applied = self.template.apply_to(data)
+        applied = self.template.apply_to(data) if self.template_enabled else []
         if not applied:
             return
 
@@ -251,7 +298,7 @@ class LayerManager:
         with self.busy():
             # Two passes through temporary names so a layer can't collide with another layer's old name
             for i, entry in enumerate(ordered):
-                group = lg.get_group(entry["data"].maya_layer_name)
+                group = lg.get_group(entry["data"].maya_layer_name) if self.auto_groups else None
                 if group:
                     cmds.rename(group, f"__vfs_rename_grp_{i}__")
                 entry["data"].maya_layer_name = cmds.rename(entry["data"].maya_layer_name, f"__vfs_rename_{i}__")
@@ -260,7 +307,7 @@ class LayerManager:
             for i, entry in enumerate(ordered, 1):
                 new_name = cmds.rename(entry["data"].maya_layer_name, unique_maya_name(f"{base}_{i:0{width}d}"))
                 entry["data"].maya_layer_name = new_name
-                group = lg.get_group(new_name)
+                group = lg.get_group(new_name) if self.auto_groups else None
                 if group:
                     cmds.rename(group, group_name_for(new_name))        # Name_01_LYR -> Name_01_LYR_GRP
                 entry["widget"].name_edit.setText(display_name(new_name))
@@ -326,7 +373,7 @@ class LayerManager:
         # Keep ALL of the layer's settings in case the deletion is undone
         self._graveyard[uuid] = entry["data"].to_dict()
 
-        group = None if keep_group else lg.get_group(layer_name)
+        group = None if keep_group or not self.auto_groups else lg.get_group(layer_name)
 
         # Remove node callbacks
         self._remove_node_callback(uuid)
@@ -537,7 +584,7 @@ class LayerManager:
         self._poll_timer.start(int(max(400, min(5000, elapsed * 1000 * 20))))
 
     def _poll_group_changes(self):
-        if self._busy or self._hier_pending:
+        if not self.auto_groups or self._busy or self._hier_pending:
             return
         if self._file_io_active():
             return
@@ -616,7 +663,7 @@ class LayerManager:
     def _on_group_about_to_delete(self, layer_uuid, modifier=None):
         """A layer group is being deleted (outliner, script...). Its children go with it, so its layer goes too: the layer's
         deletion is added to Maya's OWN deletion (the modifier), so one Ctrl+Z brings back the group, the layer and the membership."""
-        if self._busy or self._dead or self._scene_changing():
+        if not self.auto_groups or self._busy or self._dead or self._scene_changing():
             return
         entry = next((e for e in self.layers if e["data"].uuid == layer_uuid), None)
         if entry is None:
@@ -640,7 +687,7 @@ class LayerManager:
     def _on_layer_about_to_delete(self, layer_uuid, modifier=None):
         """A layer is being deleted by someone else (Maya's layer editor, a script): its group stops being a layer group.
         It becomes Name_GRP in the same undo step, so Ctrl+Z restores both."""
-        if self._busy or self._dead or self._scene_changing() or modifier is None:
+        if not self.auto_groups or self._busy or self._dead or self._scene_changing() or modifier is None:
             return
         entry = next((e for e in self.layers if e["data"].uuid == layer_uuid), None)
         if entry is None:
@@ -702,7 +749,7 @@ class LayerManager:
 
     def _run_hierarchy(self):
         self._hier_pending = False
-        if self._dead:
+        if self._dead or not self.auto_groups:
             return
         # Same rule as _run_sync: a change that came from undo / redo is shown as it is (the layer membership is part of
         # the undo queue already, "correcting" it would fight the user's Ctrl+Z)
@@ -739,7 +786,7 @@ class LayerManager:
             layer = entry["data"].maya_layer_name
             if not cmds.objExists(layer):
                 continue
-            expected = 5 if lg.get_group(layer) else 3
+            expected = 5 if self.auto_groups and lg.get_group(layer) else 3
             if len(self._attr_callbacks.get(entry["data"].uuid, ())) != expected:
                 self._remove_node_callback(entry["data"].uuid)
                 self._attach_node_callback(entry)
@@ -778,7 +825,7 @@ class LayerManager:
         """Full pass: every layer with a group gets exactly what is under its group (the Resync button). Slower than the
         automatic pass, which only looks at what was just parented."""
         group_map = self._group_map()
-        if not group_map:
+        if not self.auto_groups or not group_map:
             return
         paths = list(group_map)
         for layer in set(group_map.values()):
@@ -924,6 +971,8 @@ class LayerManager:
 
     def _sync_group_names(self):
         """Every group is named after its layer: Name_LYR -> Name_LYR_GRP. A group renamed by hand gets its name back."""
+        if not self.auto_groups:
+            return
         todo = []
         for entry in self.layers:
             layer = entry["data"].maya_layer_name
@@ -961,6 +1010,12 @@ class LayerManager:
         """Parent the selection under the layer's group: it and everything below it joins the layer."""
         layer = widget.data.maya_layer_name
         group = lg.get_group(layer)
+        if not self.auto_groups:       # Native "Add Selected Objects"
+            nodes = cmds.ls(selection=True, long=True, type="dagNode")
+            if not nodes:
+                return "Nothing is currently selected."
+            cmds.editDisplayLayerMembers(layer, *nodes, noRecurse=True)
+            return None
         if not group:       # Older layer without a group: membership only
             nodes = lg.selection_with_descendants()
             if not nodes:
@@ -975,7 +1030,10 @@ class LayerManager:
             return "The selected objects are already in this layer."
         cmds.undoInfo(openChunk=True, chunkName="VFSAddToLayer")
         try:
+            uuids = cmds.ls(roots, uuid=True)
             cmds.parent(*roots, group)
+            if widget.data.baked:
+                self.apply_group_structure(layer, True, cmds.ls(uuids, long=True))
         except RuntimeError as e:
             return f"Maya could not parent the selection under the layer group:\n{e}"
         finally:
@@ -986,6 +1044,12 @@ class LayerManager:
         """Unparent the selection from the layer's group (to the world): it and everything below it leaves the layer."""
         layer = widget.data.maya_layer_name
         group = lg.get_group(layer)
+        if not self.auto_groups:       # Native "Remove Selected Objects"
+            nodes = cmds.ls(selection=True, long=True, type="dagNode")
+            if not nodes:
+                return "Nothing is currently selected."
+            cmds.editDisplayLayerMembers("defaultLayer", *nodes, noRecurse=True)
+            return None
         if not group:       # Older layer without a group: membership only
             nodes = lg.selection_with_descendants()
             if not nodes:
@@ -996,6 +1060,8 @@ class LayerManager:
         if not cmds.ls(selection=True):
             return "Nothing is currently selected."
         roots = lg.selected_roots(within=group)
+        boxes = lg.containers(group)       # HIGH_GRP / LOW_GRP stay: selecting one takes out what is in it
+        roots = [n for r in roots for n in (cmds.listRelatives(r, children=True, fullPath=True) or [] if r in boxes else [r])]
         if not roots:
             return "None of the selected objects are in this layer."
         cmds.undoInfo(openChunk=True, chunkName="VFSRemoveFromLayer")
@@ -1011,12 +1077,14 @@ class LayerManager:
         """Unparent everything directly under the layer's group (to the world)."""
         layer = widget.data.maya_layer_name
         group = lg.get_group(layer)
-        if not group:       # Older layer without a group
+        if not group or not self.auto_groups:       # Membership only
             members = cmds.editDisplayLayerMembers(layer, q=True, fullNames=True) or []
             if members:
-                cmds.editDisplayLayerMembers("defaultLayer", *members)
+                cmds.editDisplayLayerMembers("defaultLayer", *members, noRecurse=True)
             return None
         children = cmds.listRelatives(group, children=True, type="transform", fullPath=True) or []
+        boxes = lg.containers(group)
+        children = [n for c in children for n in (cmds.listRelatives(c, children=True, fullPath=True) or [] if c in boxes else [c])]
         if children:
             cmds.undoInfo(openChunk=True, chunkName="VFSEmptyLayer")
             try:
@@ -1034,7 +1102,7 @@ class LayerManager:
         """For layers made before layer groups existed: make the layer's group and parent its objects under it."""
         entry = next((x for x in self.layers if x["widget"] == widget), None)
         layer = widget.data.maya_layer_name
-        if entry is None or lg.get_group(layer):
+        if not self.auto_groups or entry is None or lg.get_group(layer):
             return None
 
         members = cmds.editDisplayLayerMembers(layer, q=True, fullNames=True) or []
@@ -1056,6 +1124,7 @@ class LayerManager:
                     cmds.parent(*roots, group)
                 except RuntimeError as e:
                     return f"The group was made, but Maya could not parent some objects under it:\n{e}"
+            self.apply_group_structure(layer, entry["data"].baked)
         finally:
             cmds.undoInfo(closeChunk=True)
         return None
@@ -1088,7 +1157,7 @@ class LayerManager:
             ids = [attr_cb_id, name_cb_id, layer_delete_cb_id]
 
             # The layer's group: tell us when it is deleted (the layer goes with it) or renamed (the name is put back)
-            group = lg.get_group(data.maya_layer_name)
+            group = lg.get_group(data.maya_layer_name) if self.auto_groups else None
             if group:
                 group_sel = om.MSelectionList()
                 group_sel.add(group)

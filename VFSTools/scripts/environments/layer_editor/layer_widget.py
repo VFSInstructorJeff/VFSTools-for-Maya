@@ -461,7 +461,7 @@ class LayerWidget(QWidget):
         menu.addAction("Add To Layer", self.add_selection_to_layer)
         menu.addAction("Remove From Layer", self.remove_selection_from_layer)
         menu.addAction("Empty Layer", self.empty_layer)
-        if self.manager and not self.manager.layer_has_group(self):
+        if self.manager and self.manager.auto_groups and not self.manager.layer_has_group(self):
             menu.addAction("Create Layer Group", self.create_layer_group)      # Older layers only
         menu.addSeparator()
         menu.addAction("Delete Layer", lambda: self.delete_requested.emit(self))
@@ -590,7 +590,8 @@ class LayerWidget(QWidget):
                 self,
                 "Switch Workflow",
                 f"Layer '{self.data.display_name}' already has {object_count} object(s) in it.\n\n"
-                f"Switch this layer from {current} to {target}?",
+                f"Switch this layer from {current} to {target}?"
+                + ("\n\nThe objects will be regrouped to match." if self.manager and self.manager.auto_groups else ""),
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No
             )
@@ -610,6 +611,9 @@ class LayerWidget(QWidget):
         # Leaving Baked while only High or Low was shown: show the whole layer again
         if previous_res_mode != "HL":
             self._apply_res_visibility("HL")
+
+        if self.manager:
+            self.manager.apply_group_structure(self.data.maya_layer_name, baked)
 
         self._refresh_mode_ui()
         self.setting_changed.emit(self.data.uuid, "baked", baked)
@@ -694,7 +698,14 @@ class LayerWidget(QWidget):
         moved with the layer's contents."""
         members = cmds.editDisplayLayerMembers(self.data.maya_layer_name, q=True, fullNames=True) or []
         group = lg.get_group(self.data.maya_layer_name)
-        return [m for m in members if m != group] if group else members
+        if not group:
+            return members
+        if self.manager and not self.manager.auto_groups:
+            # Native behaviour: a group added by hand (its children are not members) counts like any other object
+            children = cmds.listRelatives(group, children=True, type="transform", fullPath=True) or []
+            if any(child not in members for child in children):
+                return members
+        return [m for m in members if m != group]
 
     def _layer_nodes(self, members=None):
         """Every transform in the layer: the members and everything below them (full paths, no duplicates)."""
@@ -722,8 +733,8 @@ class LayerWidget(QWidget):
             name = self._short_name(node)
             if self._has_geometry(node):
                 hit = name.endswith(suffix)             # Meshes: case sensitive
-            else:
-                hit = name.lower().endswith(suffix)     # Groups: any case
+            else:                                       # Groups: any case, including HIGH_GRP / LOW_GRP
+                hit = name.lower().endswith(suffix) or name.upper() == f"{RES_TOKENS[mode]}_GRP"
             if hit:
                 matched.append(node)
 
@@ -1002,7 +1013,8 @@ class LayerWidget(QWidget):
         confirm = QMessageBox.question(
             self,
             "Empty Layer",
-            f"Remove all {count} object(s) from {self.data.display_name}?\n\nThey are moved out of the layer's group.",
+            f"Remove all {count} object(s) from {self.data.display_name}?"
+            + ("\n\nThey are moved out of the layer's group." if not self.manager or self.manager.auto_groups else ""),
             QMessageBox.Yes | QMessageBox.No
         )
         if confirm == QMessageBox.Yes and self.manager:
@@ -1065,6 +1077,11 @@ class LayerWidget(QWidget):
     def _get_top_level_members(self, members):
         """Filter members down to top-level transforms only, excluding shape nodes
         and transforms whose parent is also in the layer."""
+        # HIGH_GRP / LOW_GRP are only containers: what is inside them is what gets moved to the origin
+        group = lg.get_group(self.data.maya_layer_name)
+        if group:
+            boxes = set(lg.containers(group))
+            members = [m for m in members if m not in boxes]
         member_set = set(members)
         top_level = []
         for obj in members:

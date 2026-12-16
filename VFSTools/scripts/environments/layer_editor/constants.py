@@ -18,6 +18,8 @@ LAYER_SUFFIX = "_LYR"
 # ---- LAYER GROUPS ----
 # Every layer made by the tool owns a group in the hierarchy: Name_LYR -> Name_LYR_GRP. What is parented under it is in the layer.
 GROUP_SUFFIX = "_GRP"
+HIGH_GROUP_NAME = "HIGH_GRP"  # Baked layers only: the two sub-groups of Name_LYR_GRP
+LOW_GROUP_NAME = "LOW_GRP"
 GROUP_UUID_ATTR = "vfsGroupUUID"    # String attribute on the layer node: the UUID of its group (survives renames and saves)
 
 # ---- DIRECTORIES ----

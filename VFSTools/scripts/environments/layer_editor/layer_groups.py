@@ -1,7 +1,8 @@
 # ------------ IMPORT LIBRARIES/MODULES ------------
 from maya import cmds
+from maya.api import OpenMaya as om
 
-from environments.layer_editor.constants import GROUP_UUID_ATTR
+from environments.layer_editor.constants import GROUP_UUID_ATTR, HIGH_GROUP_NAME, LOW_GROUP_NAME
 from environments.layer_editor.layer_naming import group_name_for
 
 # ------------ LAYER GROUPS ------------
@@ -103,3 +104,116 @@ def selection_with_descendants():
                 seen.add(c)
                 nodes.append(c)
     return nodes
+
+
+# ------------ HIGH / LOW SUB-GROUPS (Baked layers) ------------
+# Name_LYR_GRP
+#     HIGH_GRP    everything else with a mesh in it
+#     LOW_GRP     *_low meshes, *_low groups and UCX_ meshes
+
+def _short(node):
+    return node.split("|")[-1].split(":")[-1]
+
+
+def _child_transforms(node):
+    return cmds.listRelatives(node, children=True, type="transform", fullPath=True) or []
+
+
+def _own_mesh(node):
+    return bool(cmds.listRelatives(node, shapes=True, type="mesh", noIntermediate=True, fullPath=True))
+
+
+def _has_mesh(node):
+    return bool(cmds.listRelatives(node, allDescendents=True, type="mesh", noIntermediate=True, fullPath=True))
+
+
+def find_container(group, name):
+    for child in _child_transforms(group):
+        if _short(child) == name and not _own_mesh(child):
+            return child
+    return None
+
+
+def containers(group):
+    """The HIGH_GRP / LOW_GRP that exist under a layer group."""
+    found = (find_container(group, name) for name in (HIGH_GROUP_NAME, LOW_GROUP_NAME))
+    return [c for c in found if c]
+
+
+def ensure_containers(layer, group):
+    """Make whichever of HIGH_GRP / LOW_GRP is missing. Returns (high, low) full paths."""
+    result = []
+    for name in (HIGH_GROUP_NAME, LOW_GROUP_NAME):
+        path = find_container(group, name)
+        if not path:
+            node = cmds.createNode("transform", name=name, parent=group, skipSelect=True)
+            path = cmds.ls(node, long=True)[0]
+            cmds.editDisplayLayerMembers(layer, path, noRecurse=True)
+        result.append(path)
+    return tuple(result)
+
+
+def _resolution(node):
+    """"H", "L", "MIXED" (a group holding both), or None when there is no mesh in it."""
+    if not _has_mesh(node):
+        return None
+    name = _short(node)
+    if name.startswith("UCX_"):
+        return "L"
+    if _own_mesh(node):
+        return "L" if name.endswith("_low") else "H"
+    lower = name.lower()
+    if lower.endswith("_low") or lower == LOW_GROUP_NAME.lower():
+        return "L"
+    if lower.endswith("_high") or lower == HIGH_GROUP_NAME.lower():
+        return "H"
+    found = {_resolution(child) for child in _child_transforms(node)} - {None}
+    if found == {"L"}:
+        return "L"
+    return "H" if found <= {"H"} else "MIXED"
+
+
+def _move(node, parent):
+    if parent_of(node) == parent:
+        return
+    try:
+        cmds.parent(node, parent)
+    except RuntimeError as e:       # Locked / referenced: leave it where it is
+        om.MGlobal.displayWarning(f"Could not move {_short(node)}: {e}")
+
+
+def _extract_low(group, low):
+    """Pull the Low / UCX pieces out of a group that holds both."""
+    for child in _child_transforms(group):
+        kind = _resolution(child)
+        if kind == "L":
+            _move(child, low)
+        elif kind == "MIXED":
+            _extract_low(child, low)
+
+
+def distribute(layer, group, nodes=None):
+    """Sort nodes (default: everything directly under the layer group) into HIGH_GRP / LOW_GRP."""
+    high, low = ensure_containers(layer, group)
+    if nodes is None:
+        nodes = _child_transforms(group)
+    for node in nodes:
+        if node in (high, low):
+            continue
+        kind = _resolution(node)
+        if kind == "L":
+            _move(node, low)
+        elif kind == "H":
+            _move(node, high)
+        elif kind == "MIXED":
+            _extract_low(node, low)
+            _move(node, high)
+
+
+def flatten(group):
+    """Tiled: move the contents of HIGH_GRP / LOW_GRP up to the layer group and delete them once empty."""
+    for container in containers(group):
+        for child in _child_transforms(container):
+            _move(child, group)
+        if not cmds.listRelatives(container, children=True):
+            cmds.delete(container)

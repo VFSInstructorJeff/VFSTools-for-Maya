@@ -20,6 +20,8 @@ from environments.layer_editor.layer_manager import LayerManager
 from environments.layer_editor.layer_widget import LayerWidget
 from environments.layer_editor.batch_export import run_batch_export
 from environments.layer_editor.template_panel import TemplatePanel
+from environments.layer_editor.config_dialog import ConfigDialog
+from environments.layer_editor import settings
 from environments.layer_editor.utils import get_main_window
 
 # Tracks the single live MainWindow instance so its scene callbacks can be
@@ -128,6 +130,8 @@ class MainWindow(mixin, QWidget):
         self._setup_color_palette()
         self.setup_toolbar()
         self._setup_template_panel()
+        self._config_dialog = None
+        self._apply_visibility_settings()
         self._update_minimum_width()
         self.load_existing_layers()
 
@@ -191,10 +195,12 @@ class MainWindow(mixin, QWidget):
         self.toolbar.addWidget(spacer)
 
         resync_btn = self.toolbar.addAction(QIcon(RESYNC), "")
+        config_btn = self.toolbar.addAction(QIcon(CONFIG_DROPDOWN), "")
         help_btn = self.toolbar.addAction(QIcon(HELP), "")
         bug_btn = self.toolbar.addAction(QIcon(BUG_REPORT), "")
 
         resync_btn.triggered.connect(self.resync_layers)
+        config_btn.triggered.connect(self.open_configuration)
 
         help_btn.triggered.connect(lambda: webbrowser.open(HELP_URL) if HELP_URL else None) # TODO: Add documentation
         bug_btn.triggered.connect(lambda: webbrowser.open(BUG_REPORT_URL))
@@ -207,6 +213,7 @@ class MainWindow(mixin, QWidget):
         resync_btn.setToolTip("Resync with Maya's layers\n"
                               "The tool already follows Maya's layers by itself (created, deleted, restored with Ctrl+Z, renamed, reordered).\n"
                               "Use this only as a manual fallback if the list ever looks out of date.")
+        config_btn.setToolTip("Configuration")
         help_btn.setToolTip("Open documentation")
         bug_btn.setToolTip("Report a bug")
 
@@ -227,6 +234,31 @@ class MainWindow(mixin, QWidget):
         self.layer_manager.load_template()
         self.template_panel = TemplatePanel(self.layer_manager)
         self.window_layout.insertWidget(0, self.template_panel)
+
+    # --------------------------------
+    # Configuration
+    # --------------------------------
+
+    def open_configuration(self):
+        if self._config_dialog is None:
+            self._config_dialog = ConfigDialog(self)
+            self._config_dialog.option_changed.connect(self._on_option_changed)
+        self._config_dialog.show()
+        self._config_dialog.raise_()
+        self._config_dialog.activateWindow()
+
+    def _on_option_changed(self, key, enabled):
+        settings.set_value(key, enabled)
+        if key == settings.AUTO_GROUPS:
+            self.layer_manager.set_auto_groups(enabled)
+        else:
+            self._apply_visibility_settings()
+
+    def _apply_visibility_settings(self):
+        enabled = settings.get(settings.TEMPLATE_LAYER)
+        self.layer_manager.template_enabled = enabled
+        self.template_panel.setVisible(enabled)
+        self.export_bar.setVisible(settings.get(settings.EXPORT_BUTTONS))
 
     # --------------------------------
     # Layer Operations
