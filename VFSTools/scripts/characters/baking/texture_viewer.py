@@ -22,6 +22,8 @@ CHANNELS = (
 )
 # Where each channel's byte sits in a Qt 32-bit pixel.
 CHANNEL_BYTES = {"B": 0, "G": 1, "R": 2, "A": 3}
+# The selected channel, kept for every render until Maya closes.
+_SELECTED_CHANNEL = "RGB"
 
 
 def _load_qt():
@@ -178,6 +180,8 @@ def show_texture_viewer(textures, title="Render Textures"):
             self._channel_bar.setVisible(not self._image.isNull())
 
         def _show_channel(self, channel):
+            global _SELECTED_CHANNEL
+            _SELECTED_CHANNEL = channel
             self._view.channel = channel
             self._update_view()
 
@@ -448,7 +452,7 @@ def show_texture_viewer(textures, title="Render Textures"):
                 fit_height=1,
                 center_x=0.5,
                 center_y=0.5,
-                channel="RGB",
+                channel=_SELECTED_CHANNEL,
             )
             for label, image_path, display_path in items:
                 canvas = _TextureCanvas(image_path, display_path, view, self._tabs)
