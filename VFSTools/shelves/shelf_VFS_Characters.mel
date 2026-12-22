@@ -99,4 +99,40 @@ global proc shelf_VFS_Characters () {
         -horizontal 0
     ;
 
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Run build_hair_display.py (headless PhotoCraft CLI) to build and color-match GSCT_HairDisplay.psd and 32-bit GSCT_HairDisplay.tga."
+        -enableBackground 0
+        -backgroundColor 0 0 0
+        -highlightColor 0.321569 0.521569 0.65098
+        -align "center"
+        -label "HairTex"
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont"
+        -imageOverlayLabel "HairTex"
+        -overlayLabelColor 0.8 0.8 0.8
+        -overlayLabelBackColor 0 0 0 0.5
+        -image "textureEditor.png"
+        -image1 "textureEditor.png"
+        -style "iconOnly"
+        -marginWidth 0
+        -marginHeight 1
+        -command "import shutil, subprocess, threading, maya.cmds as cmds, maya.utils\nscript_path = r'F:\\VFS\\VFSTools-for-Maya\\VFSTools\\scripts\\characters\\build_hair_display.py'\npy_exe = shutil.which('python') or shutil.which('py')\nif not py_exe:\n    cmds.warning('[HairTex] Could not find system python on PATH.')\nelse:\n    def _run():\n        proc = subprocess.Popen([py_exe, script_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')\n        for line in proc.stdout:\n            text = line.rstrip()\n            maya.utils.executeDeferred(lambda t=text: print('[HairTex] ' + t))\n        rc = proc.wait()\n        if rc == 0:\n            maya.utils.executeDeferred(lambda: cmds.inViewMessage(msg='HairTex: GSCT_HairDisplay built!', pos='topCenter', fade=True))\n        else:\n            maya.utils.executeDeferred(lambda code=rc: cmds.warning('[HairTex] Failed with exit code {}.'.format(code)))\n    threading.Thread(target=_run, name='VFS-HairTex', daemon=True).start()"
+        -sourceType "python"
+        -commandRepeatable 1
+        -flat 1
+    ;
+
 } 
