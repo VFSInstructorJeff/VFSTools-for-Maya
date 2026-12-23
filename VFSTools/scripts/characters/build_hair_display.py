@@ -4,7 +4,7 @@
 Assembles:
     1. COLOR OVERLAY (hardlight) - full-canvas vector rectangle (Hard Light), luminance-matched to ChunLi_Hair.tga
     2. SSS (lighten)             - Alpha (A) channel of *_hair_atos.tex.exr (Lighten)
-    3. ROUGHNESS                 - Red (R) channel of *_hair_nrrc.tex.exr (Normal)
+    3. ALBEDO                    - RGB channels of *_hair_albd.tex.exr (Normal)
     4. OPACITY                   - Red (R) channel of *_hair_atos.tex.exr (Normal)
     + Alpha 1 document channel populated from the Opacity map (exported as 32-bit TGA).
 
@@ -35,7 +35,7 @@ SOURCE_EXR_DIR = (
 )
 OUTPUT_DIR = AUTOMATION_ROOT / r"06_SF6HairCards\sourceimages"
 
-NRRC_EXR = SOURCE_EXR_DIR / "esf005_000_02_hair_nrrc.tex.exr"
+ALBD_EXR = SOURCE_EXR_DIR / "esf005_000_02_hair_albd.tex.exr"
 ATOS_EXR = SOURCE_EXR_DIR / "esf005_000_02_hair_atos.tex.exr"
 REFERENCE_TGA = OUTPUT_DIR / "ChunLi_Hair.tga"
 
@@ -204,6 +204,15 @@ def save_grayscale_png(array_01: "np.ndarray", output_path: Path) -> None:
     u8 = np.clip(np.round(array_01 * 255.0), 0, 255).astype(np.uint8)
     rgb = np.stack([u8, u8, u8], axis=-1)
     Image.fromarray(rgb, mode="RGB").save(str(output_path), format="PNG")
+
+
+def save_rgb_png(rgb_01: "np.ndarray", output_path: Path) -> None:
+    """Save a [0, 1] float32 (H, W, 3) RGB array as an 8-bit RGB PNG for CLI layer import."""
+    import numpy as np
+    from PIL import Image
+
+    u8 = np.clip(np.round(rgb_01 * 255.0), 0, 255).astype(np.uint8)
+    Image.fromarray(u8, mode="RGB").save(str(output_path), format="PNG")
 
 
 # ---------------------------------------------------------------------------
@@ -447,36 +456,39 @@ def build_hair_display() -> None:
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     # Extract EXR channels into memory
-    print(f"[Step 1] Reading Roughness (R) from {NRRC_EXR.name}...")
-    nrrc_channels, width, height = read_exr_channels(NRRC_EXR, ("R",), backend)
-    roughness = nrrc_channels["R"]
+    print(f"[Step 1] Reading Albedo (RGB) from {ALBD_EXR.name}...")
+    albd_channels, width, height = read_exr_channels(
+        ALBD_EXR, ("R", "G", "B"), backend
+    )
+    albedo_rgb = np.stack(
+        [albd_channels["R"], albd_channels["G"], albd_channels["B"]], axis=-1
+    )
 
     print(f"[Step 2-3] Reading Opacity (R) and SSS (A) from {ATOS_EXR.name}...")
     atos_channels, atos_w, atos_h = read_exr_channels(ATOS_EXR, ("R", "A"), backend)
     if (atos_w, atos_h) != (width, height):
         raise ValueError(
-            f"Resolution mismatch: NRRC is {width}x{height}, ATOS is {atos_w}x{atos_h}."
+            f"Resolution mismatch: ALBD is {width}x{height}, ATOS is {atos_w}x{atos_h}."
         )
     opacity = atos_channels["R"]
     sss = atos_channels["A"]
 
     # Step 5: Simulate layer stack below COLOR OVERLAY (hardlight) and match ChunLi_Hair.tga
-    # Bottom->Top: OPACITY (Normal) -> ROUGHNESS (Normal) -> SSS (Lighten)
-    base_rgb = np.stack([roughness, roughness, roughness], axis=-1)
+    # Bottom->Top: OPACITY (Normal) -> ALBEDO (Normal) -> SSS (Lighten)
     sss_rgb = np.stack([sss, sss, sss], axis=-1)
-    pre_overlay_rgb = np.maximum(base_rgb, sss_rgb)
+    pre_overlay_rgb = np.maximum(albedo_rgb, sss_rgb)
     matched_hex = match_overlay_to_reference(
         pre_overlay_rgb, INITIAL_OVERLAY_HEX, REFERENCE_TGA
     )
 
-    # Write temporary grayscale PNGs inside AUTOMATION_ROOT so --automation-read-root allows them
+    # Write temporary PNGs inside AUTOMATION_ROOT so --automation-read-root allows them
     temp_dir = Path(tempfile.mkdtemp(prefix="_hair_display_tmp_", dir=str(AUTOMATION_ROOT)))
     try:
         opacity_png = temp_dir / "opacity.png"
-        roughness_png = temp_dir / "roughness.png"
+        albedo_png = temp_dir / "albedo.png"
         sss_png = temp_dir / "sss.png"
         save_grayscale_png(opacity, opacity_png)
-        save_grayscale_png(roughness, roughness_png)
+        save_rgb_png(albedo_rgb, albedo_png)
         save_grayscale_png(sss, sss_png)
 
         center = [width / 2.0, height / 2.0]
@@ -532,19 +544,19 @@ def build_hair_display() -> None:
             pc.execute("channel.target", {"channel": "composite"})
             pc.execute("layer.select", {"name": "OPACITY"})
 
-            # Above OPACITY: ROUGHNESS (Normal)
+            # Above OPACITY: ALBEDO (Normal)
             pc.call(
                 "doc.place",
                 {
-                    "path": str(roughness_png),
+                    "path": str(albedo_png),
                     "fit": False,
                     "smartObject": False,
                     "center": center,
                 },
             )
-            pc.execute("layer.setProps", {"name": "ROUGHNESS", "blend": "Normal"})
+            pc.execute("layer.setProps", {"name": "ALBEDO", "blend": "Normal"})
 
-            # Above ROUGHNESS: SSS (lighten) (Lighten)
+            # Above ALBEDO: SSS (lighten) (Lighten)
             pc.call(
                 "doc.place",
                 {
