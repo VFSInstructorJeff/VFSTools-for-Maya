@@ -24,6 +24,11 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 # ---------------------------------------------------------------------------
 # Paths & Constants
 # ---------------------------------------------------------------------------
@@ -351,6 +356,7 @@ def discover_commands(cli_path: Path) -> Dict[str, Dict[str, Any]]:
         [str(cli_path), "commands", "--json"],
         text=True,
         encoding="utf-8",
+        creationflags=_NO_WINDOW,
     )
     entries = json.loads(out)
     registry = {entry["id"]: entry for entry in entries}
@@ -396,6 +402,7 @@ class PhotoCraftSession:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            creationflags=_NO_WINDOW,
         )
         self._next_id = 1
 
@@ -601,6 +608,7 @@ def build_hair_display() -> None:
                 str(OUT_TGA),
             ],
             check=True,
+            creationflags=_NO_WINDOW,
         )
 
         print(

@@ -129,7 +129,43 @@ global proc shelf_VFS_Characters () {
         -style "iconOnly"
         -marginWidth 0
         -marginHeight 1
-        -command "import shutil, subprocess, threading, maya.cmds as cmds, maya.utils\nscript_path = r'F:\\VFS\\VFSTools-for-Maya\\VFSTools\\scripts\\characters\\build_hair_display.py'\npy_exe = shutil.which('python') or shutil.which('py')\nif not py_exe:\n    cmds.warning('[HairTex] Could not find system python on PATH.')\nelse:\n    def _run():\n        proc = subprocess.Popen([py_exe, script_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')\n        for line in proc.stdout:\n            text = line.rstrip()\n            maya.utils.executeDeferred(lambda t=text: print('[HairTex] ' + t))\n        rc = proc.wait()\n        if rc == 0:\n            maya.utils.executeDeferred(lambda: cmds.inViewMessage(msg='HairTex: GSCT_HairDisplay built!', pos='topCenter', fade=True))\n        else:\n            maya.utils.executeDeferred(lambda code=rc: cmds.warning('[HairTex] Failed with exit code {}.'.format(code)))\n    threading.Thread(target=_run, name='VFS-HairTex', daemon=True).start()"
+        -command "import shutil, subprocess, threading, maya.cmds as cmds, maya.utils\nscript_path = r'F:\\VFS\\VFSTools-for-Maya\\VFSTools\\scripts\\characters\\build_hair_display.py'\npy_exe = shutil.which('python') or shutil.which('py')\nif not py_exe:\n    cmds.warning('[HairTex] Could not find system python on PATH.')\nelse:\n    cmds.inViewMessage(msg='HairTex: Starting build...', pos='topCenter', fade=True, fadeStayTime=1500)\n    def _run():\n        no_win = getattr(subprocess, 'CREATE_NO_WINDOW', 0)\n        proc = subprocess.Popen([py_exe, '-u', script_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1, creationflags=no_win)\n        for line in proc.stdout:\n            text = line.rstrip()\n            if text:\n                maya.utils.executeDeferred(lambda t=text: print('[HairTex] ' + t))\n                if text.startswith(('[Step ', '[Color Match] Initial', '[Pre-Flight] Dependencies')):\n                    maya.utils.executeDeferred(lambda t=text: cmds.inViewMessage(msg='HairTex: ' + t, pos='topCenter', fade=True, fadeStayTime=1800))\n        rc = proc.wait()\n        if rc == 0:\n            maya.utils.executeDeferred(lambda: cmds.inViewMessage(msg='GSCT_HairDisplay.tga created', pos='topCenter', fade=True, fadeStayTime=2500))\n        else:\n            maya.utils.executeDeferred(lambda code=rc: cmds.warning('[HairTex] Failed with exit code {}.'.format(code)))\n    threading.Thread(target=_run, name='VFS-HairTex', daemon=True).start()"
+        -sourceType "python"
+        -commandRepeatable 1
+        -flat 1
+    ;
+
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "Reload all file texture nodes in the scene from their disk paths."
+        -enableBackground 0
+        -backgroundColor 0 0 0
+        -highlightColor 0.321569 0.521569 0.65098
+        -align "center"
+        -label "Reload Textures"
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont"
+        -imageOverlayLabel "Reload"
+        -overlayLabelColor 0.8 0.8 0.8
+        -overlayLabelBackColor 0 0 0 0.5
+        -image "refresh.png"
+        -image1 "refresh.png"
+        -style "iconOnly"
+        -marginWidth 0
+        -marginHeight 1
+        -command "import maya.cmds as cmds, maya.mel as mel\nfile_nodes = cmds.ls(type='file') or []\nreloaded = 0\nfor node in file_nodes:\n    attr = node + '.fileTextureName'\n    if cmds.objExists(attr):\n        path = cmds.getAttr(attr)\n        if path:\n            try:\n                mel.eval('AEfileTextureReloadCmd \"' + attr + '\"')\n            except Exception:\n                cmds.setAttr(attr, path, type='string')\n            reloaded += 1\nprint('[Reload Textures] Reloaded {} file texture node(s).'.format(reloaded))\ncmds.inViewMessage(msg='Reloaded {} texture(s)'.format(reloaded), pos='topCenter', fade=True, fadeStayTime=1800)"
         -sourceType "python"
         -commandRepeatable 1
         -flat 1
