@@ -3,7 +3,7 @@
 
 Assembles:
     1. COLOR OVERLAY (hardlight) - full-canvas vector rectangle (Hard Light), luminance-matched to ChunLi_Hair.tga
-    2. SSS (lighten)             - Alpha (A) channel of *_hair_atos.tex.exr (Lighten)
+    2. SSS (exclusion)           - Alpha (A) channel of *_hair_atos.tex.exr (Exclusion)
     3. ALBEDO                    - RGB channels of *_hair_albd.tex.exr (Normal)
     4. OPACITY                   - Red (R) channel of *_hair_atos.tex.exr (Normal)
     + Alpha 1 document channel populated from the Opacity map (exported as 32-bit TGA).
@@ -481,9 +481,9 @@ def build_hair_display() -> None:
     sss = atos_channels["A"]
 
     # Step 5: Simulate layer stack below COLOR OVERLAY (hardlight) and match ChunLi_Hair.tga
-    # Bottom->Top: OPACITY (Normal) -> ALBEDO (Normal) -> SSS (Lighten)
+    # Bottom->Top: OPACITY (Normal) -> ALBEDO (Normal) -> SSS (Exclusion)
     sss_rgb = np.stack([sss, sss, sss], axis=-1)
-    pre_overlay_rgb = np.maximum(albedo_rgb, sss_rgb)
+    pre_overlay_rgb = albedo_rgb + sss_rgb - 2.0 * albedo_rgb * sss_rgb
     matched_hex = match_overlay_to_reference(
         pre_overlay_rgb, INITIAL_OVERLAY_HEX, REFERENCE_TGA
     )
@@ -563,7 +563,7 @@ def build_hair_display() -> None:
             )
             pc.execute("layer.setProps", {"name": "ALBEDO", "blend": "Normal"})
 
-            # Above ALBEDO: SSS (lighten) (Lighten)
+            # Above ALBEDO: SSS (exclusion) (Exclusion)
             pc.call(
                 "doc.place",
                 {
@@ -573,7 +573,7 @@ def build_hair_display() -> None:
                     "center": center,
                 },
             )
-            pc.execute("layer.setProps", {"name": "SSS (lighten)", "blend": "Lighten"})
+            pc.execute("layer.setProps", {"name": "SSS (exclusion)", "blend": "Exclusion"})
 
             # Top layer: COLOR OVERLAY (hardlight) full-canvas vector rectangle (no stroke)
             pc.execute(
