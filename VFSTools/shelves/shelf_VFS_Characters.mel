@@ -171,4 +171,40 @@ global proc shelf_VFS_Characters () {
         -flat 1
     ;
 
+    shelfButton
+        -enableCommandRepeat 1
+        -flexibleWidthType 3
+        -flexibleWidthValue 32
+        -enable 1
+        -width 35
+        -height 34
+        -manage 1
+        -visible 1
+        -preventOverride 0
+        -annotation "SP Export - Headlessly repack hair textures in Substance Designer"
+        -enableBackground 0
+        -backgroundColor 0 0 0
+        -highlightColor 0.321569 0.521569 0.65098
+        -align "center"
+        -label "SP Export"
+        -labelOffset 0
+        -rotation 0
+        -flipX 0
+        -flipY 0
+        -useAlpha 1
+        -font "plainLabelFont"
+        -imageOverlayLabel "SP Export"
+        -overlayLabelColor 0.8 0.8 0.8
+        -overlayLabelBackColor 0 0 0 0.5
+        -image "render.png"
+        -image1 "render.png"
+        -style "iconOnly"
+        -marginWidth 0
+        -marginHeight 1
+        -command "import shutil, subprocess, threading, maya.cmds as cmds, maya.utils\nscript_path = r'F:\\VFS\\VFSTools-for-Maya\\VFSTools\\scripts\\characters\\sp_export_hair_repack.py'\npy_exe = shutil.which('python') or shutil.which('py')\nif not py_exe:\n    cmds.warning('[SP Export] Could not find system python on PATH.')\nelse:\n    cmds.inViewMessage(msg='SP Export: Starting Substance Designer repack...', pos='topCenter', fade=True, fadeStayTime=1500)\n    def _run():\n        no_win = getattr(subprocess, 'CREATE_NO_WINDOW', 0)\n        proc = subprocess.Popen([py_exe, '-u', script_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1, creationflags=no_win)\n        for line in proc.stdout:\n            text = line.rstrip()\n            if text:\n                maya.utils.executeDeferred(lambda t=text: print('[SP Export] ' + t))\n        rc = proc.wait()\n        if rc == 0:\n            maya.utils.executeDeferred(lambda: cmds.inViewMessage(msg='SP Export complete!', pos='topCenter', fade=True, fadeStayTime=2500))\n        else:\n            maya.utils.executeDeferred(lambda code=rc: cmds.warning('[SP Export] Failed with exit code {}.'.format(code)))\n    threading.Thread(target=_run, name='VFS-SPExport', daemon=True).start()"
+        -sourceType "python"
+        -commandRepeatable 1
+        -flat 1
+    ;
+
 } 
