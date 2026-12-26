@@ -199,6 +199,13 @@ def _get_graph_export_settings(graph: ET.Element, fallback_dir: Path) -> Dict[st
     extension = options.get("export/fromGraph/extension", "exr").strip().lstrip(".")
     pattern = options.get("export/fromGraph/pattern", "$(label)").strip() or "$(label)"
 
+    parent_size = (12, 12)
+    raw_parent_size = options.get("defaultParentSize", "").strip().lower()
+    if "x" in raw_parent_size:
+        parts = raw_parent_size.split("x", 1)
+        if parts[0].strip().isdigit() and parts[1].strip().isdigit():
+            parent_size = (int(parts[0].strip()), int(parts[1].strip()))
+
     outputs: List[Dict[str, str]] = []
     for go in graph.findall("./graphOutputs/graphoutput"):
         ident_el = go.find("identifier")
@@ -225,6 +232,7 @@ def _get_graph_export_settings(graph: ET.Element, fallback_dir: Path) -> Dict[st
         "destination": destination,
         "extension": extension,
         "pattern": pattern,
+        "parent_size": parent_size,
         "outputs": outputs,
     }
 
@@ -442,6 +450,7 @@ def cook_and_render(
 
     dest_dir: Path = export_settings["destination"]  # type: ignore[assignment]
     extension: str = export_settings["extension"]  # type: ignore[assignment]
+    parent_w, parent_h = export_settings.get("parent_size", (12, 12))  # type: ignore[misc]
     outputs: List[Dict[str, str]] = export_settings["outputs"]  # type: ignore[assignment]
 
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -469,7 +478,11 @@ def cook_and_render(
         if not sbsar_path.is_file():
             raise RuntimeError(f"Expected cooked archive not found: {sbsar_path}")
 
-        print(f"[Step 6] Rendering {len(outputs)} output(s) to: {dest_dir}")
+        print(
+            f"[Step 6] Rendering {len(outputs)} output(s) at parent size "
+            f"{2 ** parent_w}x{2 ** parent_h} ($outputsize@{parent_w},{parent_h}) "
+            f"to: {dest_dir}"
+        )
         for out in outputs:
             ident = out["identifier"]
             out_name = out["output_name"]
@@ -482,6 +495,8 @@ def cook_and_render(
                 graph_name,
                 "--input-graph-output",
                 ident,
+                "--set-value",
+                f"$outputsize@{parent_w},{parent_h}",
                 "--output-path",
                 str(dest_dir),
                 "--output-name",
