@@ -21,6 +21,18 @@ MENU_SAMPLING_QUALITY = "xGenToolsSamplingQuality"
 BUTTON_RENDER_FOLDER = "xGenToolsRenderFolderButton"
 BUTTON_RENDER_LOCATION = "xGenToolsRenderLocationButton"
 RENDER_FOLDER_PLACEHOLDER = "Render location..."
+BUTTON_SF6_SBS_FOLDER = "xGenToolsSf6SbsFolderButton"
+BUTTON_SF6_SBS_LOCATION = "xGenToolsSf6SbsLocationButton"
+SF6_SBS_PLACEHOLDER = ".sbs file"
+BUTTON_SF6_NOESIS_INSTALL_FOLDER = "xGenToolsSf6NoesisInstallFolderButton"
+BUTTON_SF6_NOESIS_INSTALL_LOCATION = "xGenToolsSf6NoesisInstallLocationButton"
+SF6_NOESIS_INSTALL_PLACEHOLDER = "Noesis install"
+BUTTON_SF6_NOESIS_EXPORT_FOLDER = "xGenToolsSf6NoesisExportFolderButton"
+BUTTON_SF6_NOESIS_EXPORT_LOCATION = "xGenToolsSf6NoesisExportLocationButton"
+SF6_NOESIS_EXPORT_PLACEHOLDER = "Noesis export"
+BUTTON_SF6_MOD_FILES_FOLDER = "xGenToolsSf6ModFilesFolderButton"
+BUTTON_SF6_MOD_FILES_LOCATION = "xGenToolsSf6ModFilesLocationButton"
+SF6_MOD_FILES_PLACEHOLDER = "MOD files"
 DROPDOWN_MENUS = (
     MENU_TEMPLATE,
     MENU_GENERATION_GROUP,
@@ -41,6 +53,10 @@ STEP_6 = "xGenToolsStep6"
 STEP_7 = "xGenToolsStep7"
 STEP_8 = "xGenToolsStep8"
 STEP_9 = "xGenToolsStep9"
+STEP_SF6_SBS = "xGenToolsStepSf6Sbs"
+STEP_SF6_NOESIS_INSTALL = "xGenToolsStepSf6NoesisInstall"
+STEP_SF6_NOESIS_EXPORT = "xGenToolsStepSf6NoesisExport"
+STEP_SF6_MOD_FILES = "xGenToolsStepSf6ModFiles"
 STEP_LABELS = (
     STEP_1,
     STEP_2,
@@ -51,6 +67,10 @@ STEP_LABELS = (
     STEP_7,
     STEP_8,
     STEP_9,
+    STEP_SF6_SBS,
+    STEP_SF6_NOESIS_INSTALL,
+    STEP_SF6_NOESIS_EXPORT,
+    STEP_SF6_MOD_FILES,
 )
 BUTTON_SAVE_TEMPLATE = "xGenToolsSaveTemplateButton"
 BUTTON_SAVE_ALL_TEMPLATES = "xGenToolsSaveAllTemplatesButton"
@@ -58,6 +78,7 @@ BUTTON_LOAD_TEMPLATE = "xGenToolsLoadButton"
 BUTTON_CLEAN_START = "xGenToolsResetButton"
 BUTTON_INSTALL_PLUGINS = "xGenToolsInstallPluginsButton"
 BUTTON_RENDER_TEXTURES = "xGenToolsRenderTexturesButton"
+BUTTON_CREATE_SF6_MOD_FILES = "xGenToolsCreateSf6ModFilesButton"
 FOOTER_HELP = "xGenToolsFooterHelp"
 FOOTER_TOOLTIPS_TOGGLE = "xGenToolsFooterTooltipsToggle"
 FOOTER_AUTHOR = "xGenToolsFooterAuthor"
@@ -134,6 +155,14 @@ OPTION_VAR_SAMPLING_QUALITY = "xGenTools_SamplingQuality"
 OPTION_VAR_RENDER_ESTIMATE_HISTORY = "xGenTools_GpuBakeEstimateHistory"
 OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY = "xGenTools_ArnoldRenderEstimateHistory"
 OPTION_VAR_TOOLTIPS_ENABLED = "xGenTools_TooltipsEnabled"
+OPTION_VAR_SF6_SBS_PATH = "xGenTools_Sf6SbsPath"
+OPTION_VAR_SF6_SBS_HISTORY = "xGenTools_Sf6SbsHistory"
+OPTION_VAR_SF6_NOESIS_INSTALL_PATH = "xGenTools_Sf6NoesisInstallPath"
+OPTION_VAR_SF6_NOESIS_INSTALL_HISTORY = "xGenTools_Sf6NoesisInstallHistory"
+OPTION_VAR_SF6_NOESIS_EXPORT_PATH = "xGenTools_Sf6NoesisExportPath"
+OPTION_VAR_SF6_NOESIS_EXPORT_HISTORY = "xGenTools_Sf6NoesisExportHistory"
+OPTION_VAR_SF6_MOD_FILES_PATH = "xGenTools_Sf6ModFilesPath"
+OPTION_VAR_SF6_MOD_FILES_HISTORY = "xGenTools_Sf6ModFilesHistory"
 
 # Dropdown labels
 NO_CHANGE_MATERIAL = "No change"

@@ -154,6 +154,8 @@ class RenderProgressMonitor(object):
         self,
         conversion_enabled=True,
         stages=None,
+        continue_on_finish=False,
+        title="Render Textures Progress",
     ):
         descriptor, self.state_path = tempfile.mkstemp(
             prefix="xgentools-render-", suffix=".json"
@@ -167,6 +169,8 @@ class RenderProgressMonitor(object):
         self.state = {
             "status": "running",
             "started_at": now,
+            "continue_on_finish": bool(continue_on_finish),
+            "title": str(title),
             "conversion": {
                 "status": "pending" if conversion_enabled else "skipped",
                 "started_at": None,
@@ -516,6 +520,14 @@ def _monitor_main(state_path, ready_path):
             except (OSError, ValueError):
                 initial_state = {}
 
+            self.continue_on_finish = bool(
+                initial_state.get("continue_on_finish", False)
+            )
+            window_title = initial_state.get("title") or "Render Textures Progress"
+            self.setWindowTitle(window_title)
+            title_label.setText(window_title)
+            self.continue_button = None
+
             conversion = initial_state.get("conversion", {})
             if conversion.get("status") != "skipped":
                 self.conversion_widgets = self._add_section(
@@ -543,6 +555,23 @@ def _monitor_main(state_path, ready_path):
             layout.addWidget(self._separator())
             layout.addWidget(self.overall_time_label)
             self.note_label.setVisible(False)
+            if self.continue_on_finish:
+                button_row = QtWidgets.QHBoxLayout()
+                button_row.addStretch(1)
+                self.continue_button = QtWidgets.QPushButton("Continue", body)
+                self.continue_button.setEnabled(False)
+                self.continue_button.setMinimumWidth(120)
+                self.continue_button.setMinimumHeight(30)
+                self.continue_button.setStyleSheet(
+                    "QPushButton { background-color: #555555; color: #999999; "
+                    "border: 1px solid #444444; border-radius: 3px; "
+                    "font-weight: bold; padding: 4px 14px; }"
+                )
+                self.continue_button.clicked.connect(self.close)
+                button_row.addWidget(self.continue_button)
+                button_row.addStretch(1)
+                layout.addLayout(button_row)
+
             self.terminal = None
             self.parent_pid = None
             self.timer = QtCore.QTimer(self)
@@ -772,7 +801,22 @@ def _monitor_main(state_path, ready_path):
             )
             if status in ("complete", "failed", "canceled") or maya_closed:
                 self.terminal = status
-                self.close()
+                if (
+                    self.continue_on_finish
+                    and status == "complete"
+                    and not maya_closed
+                ):
+                    if self.continue_button is not None:
+                        self.continue_button.setEnabled(True)
+                        self.continue_button.setStyleSheet(
+                            "QPushButton { background-color: #4caf50; color: #ffffff; "
+                            "border: 1px solid #388e3c; border-radius: 3px; "
+                            "font-weight: bold; padding: 4px 14px; }"
+                            "QPushButton:hover { background-color: #5ec262; }"
+                            "QPushButton:pressed { background-color: #388e3c; }"
+                        )
+                else:
+                    self.close()
 
         def closeEvent(self, event):
             if self.terminal is None:

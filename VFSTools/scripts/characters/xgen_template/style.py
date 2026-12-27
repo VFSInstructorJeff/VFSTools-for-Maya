@@ -4,6 +4,7 @@ import maya.cmds as cmds
 
 from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
+    BUTTON_CREATE_SF6_MOD_FILES,
     BUTTON_INSTALL_PLUGINS,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
@@ -36,6 +37,10 @@ from characters.xgen_template.constants import (
     STEP_7,
     STEP_8,
     STEP_9,
+    STEP_SF6_SBS,
+    STEP_SF6_NOESIS_INSTALL,
+    STEP_SF6_NOESIS_EXPORT,
+    STEP_SF6_MOD_FILES,
     STEP_LABELS,
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
@@ -102,6 +107,42 @@ def set_dropdown_placeholder_color(menu_name, placeholder_label):
         )
     else:
         menu.setStyleSheet("")
+
+
+def style_path_selector_controls(icon_control, location_control, has_path):
+    icon_button = find_widget(icon_control)
+    location_button = find_widget(location_control)
+    if icon_button is None or location_button is None:
+        return
+
+    text_color = (
+        "rgb(255, 255, 255)"
+        if has_path
+        else "rgb({}, {}, {})".format(*_PLACEHOLDER_TEXT_COLOR)
+    )
+    field_rgb = tuple(int(round(component * 255)) for component in FIELD_COLOR)
+    normal_background = "rgb({}, {}, {})".format(*field_rgb)
+    location_button.setStyleSheet(
+        "QToolButton, QPushButton {{ "
+        "background-color: {}; color: {}; "
+        "border: 1px solid rgb(88, 88, 88); font-weight: bold; "
+        "padding: 1px 4px; }}"
+        "QToolButton:hover, QPushButton:hover {{ "
+        "background-color: rgb(66, 66, 66); }}"
+        "QToolButton:pressed, QPushButton:pressed {{ "
+        "background-color: rgb(42, 42, 42); }}".format(
+            normal_background, text_color
+        )
+    )
+    icon_button.setStyleSheet(
+        "QToolButton, QPushButton { "
+        "background-color: rgb(79, 48, 102); "
+        "border: 1px solid rgb(79, 48, 102); padding: 0px; }"
+        "QToolButton:hover, QPushButton:hover { "
+        "background-color: rgb(118, 72, 152); }"
+        "QToolButton:pressed, QPushButton:pressed { "
+        "background-color: rgb(57, 21, 66); }"
+    )
 
 
 def style_render_folder_controls(has_folder_path):
@@ -298,7 +339,16 @@ def install_step_hover_effects():
         widget = find_widget(control_name, QtWidgets.QLabel)
         if widget is None:
             continue
-        if control_name in (STEP_6, STEP_7, STEP_8, STEP_9):
+        if control_name in (
+            STEP_6,
+            STEP_7,
+            STEP_8,
+            STEP_9,
+            STEP_SF6_SBS,
+            STEP_SF6_NOESIS_INSTALL,
+            STEP_SF6_NOESIS_EXPORT,
+            STEP_SF6_MOD_FILES,
+        ):
             hover_filter = StepHoverFilter(
                 widget,
                 str(number),
@@ -429,6 +479,7 @@ def install_fast_tooltips():
         BUTTON_CLEAN_START,
         BUTTON_INSTALL_PLUGINS,
         BUTTON_RENDER_TEXTURES,
+        BUTTON_CREATE_SF6_MOD_FILES,
     ):
         control_help.append(
             (
@@ -436,9 +487,16 @@ def install_fast_tooltips():
                 cmds.button(control_name, query=True, annotation=True),
             )
         )
-    control_help.append(
-        (STEP_7, cmds.text(STEP_7, query=True, annotation=True))
-    )
+    for step_control in (
+        STEP_7,
+        STEP_SF6_SBS,
+        STEP_SF6_NOESIS_INSTALL,
+        STEP_SF6_NOESIS_EXPORT,
+        STEP_SF6_MOD_FILES,
+    ):
+        control_help.append(
+            (step_control, cmds.text(step_control, query=True, annotation=True))
+        )
     for label_name, source_name in sections:
         section_tooltip = cmds.optionMenu(source_name, query=True, annotation=True)
         control_help.append((label_name, section_tooltip))

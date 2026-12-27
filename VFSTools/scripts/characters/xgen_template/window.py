@@ -25,6 +25,7 @@ from characters.xgen_template.constants import (
     COLOR_VARIATION_OUTPUT_FILENAME,
     OPACITY_OUTPUT_FILENAME,
     BUTTON_CLEAN_START,
+    BUTTON_CREATE_SF6_MOD_FILES,
     BUTTON_INSTALL_PLUGINS,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
@@ -32,6 +33,14 @@ from characters.xgen_template.constants import (
     BUTTON_RENDER_TEXTURES,
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
+    BUTTON_SF6_MOD_FILES_FOLDER,
+    BUTTON_SF6_MOD_FILES_LOCATION,
+    BUTTON_SF6_NOESIS_EXPORT_FOLDER,
+    BUTTON_SF6_NOESIS_EXPORT_LOCATION,
+    BUTTON_SF6_NOESIS_INSTALL_FOLDER,
+    BUTTON_SF6_NOESIS_INSTALL_LOCATION,
+    BUTTON_SF6_SBS_FOLDER,
+    BUTTON_SF6_SBS_LOCATION,
     CLEAN_START_BODY_BACKGROUND,
     CLEAN_START_HEADER_BACKGROUND,
     FIELD_COLOR,
@@ -64,6 +73,14 @@ from characters.xgen_template.constants import (
     OPTION_VAR_RENDER_FOLDER,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
+    OPTION_VAR_SF6_MOD_FILES_HISTORY,
+    OPTION_VAR_SF6_MOD_FILES_PATH,
+    OPTION_VAR_SF6_NOESIS_EXPORT_HISTORY,
+    OPTION_VAR_SF6_NOESIS_EXPORT_PATH,
+    OPTION_VAR_SF6_NOESIS_INSTALL_HISTORY,
+    OPTION_VAR_SF6_NOESIS_INSTALL_PATH,
+    OPTION_VAR_SF6_SBS_HISTORY,
+    OPTION_VAR_SF6_SBS_PATH,
     OPTION_VAR_TOOLTIPS_ENABLED,
     RENDER_FOLDER_PLACEHOLDER,
     ROW_NUMBER_WIDTH,
@@ -71,6 +88,10 @@ from characters.xgen_template.constants import (
     SELECT_GROUP_LABEL,
     SELECTED_TEMPLATE_LABEL,
     SECTION_HEADER_HEIGHT,
+    SF6_MOD_FILES_PLACEHOLDER,
+    SF6_NOESIS_EXPORT_PLACEHOLDER,
+    SF6_NOESIS_INSTALL_PLACEHOLDER,
+    SF6_SBS_PLACEHOLDER,
     STEP_1,
     STEP_2,
     STEP_3,
@@ -80,6 +101,10 @@ from characters.xgen_template.constants import (
     STEP_7,
     STEP_8,
     STEP_9,
+    STEP_SF6_MOD_FILES,
+    STEP_SF6_NOESIS_EXPORT,
+    STEP_SF6_NOESIS_INSTALL,
+    STEP_SF6_SBS,
     STEP_NUMBER_COLOR,
     WINDOW_CONTENT_WIDTH,
     WINDOW_HEIGHT,
@@ -88,6 +113,7 @@ from characters.xgen_template.constants import (
     WORKSPACE_CONTROL_NAME,
 )
 from characters.xgen_template.dialogs import (
+    confirm_create_sf6_mod_files,
     confirm_render_textures_run,
     confirm_save_all_overwrites,
     confirm_save_new_templates,
@@ -147,6 +173,7 @@ from characters.xgen_template.style import (
     install_step_hover_effects,
     set_dropdown_placeholder_color,
     set_footer_text_color,
+    style_path_selector_controls,
     style_render_folder_controls,
     set_workspace_control_fixed_width,
     style_action_button,
@@ -2672,6 +2699,43 @@ def build_ui():
         hover_color=(197, 76, 255),
     )
 
+    # SF6 Mod Files workflow: 4 persistent path selectors + CREATE SF6 MOD FILES button
+    cmds.separator(height=4, style="none")
+    cmds.separator(style="single", height=5)
+    for step_ctrl, number, icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption, help_html in _sf6_path_row_specs():
+        _build_sf6_path_row(
+            step_ctrl,
+            number,
+            icon_ctrl,
+            loc_ctrl,
+            placeholder,
+            path_var,
+            hist_var,
+            is_file,
+            caption,
+            help_html,
+        )
+
+    cmds.separator(height=3, style="none")
+    _action_button(
+        BUTTON_CREATE_SF6_MOD_FILES,
+        "CREATE SF6 MOD FILES",
+        (0.69, 0.42, 0.88),
+        _tooltip(
+            270,
+            "Opens the <b><i>SF6 Mod Files</i></b> options popup.<br>"
+            "<b><i>Step 1: Repack</i></b> Updates the <b><i>.sbs</i></b> graph<br>"
+            "and exports packed EXR maps via Substance Designer CLI.<br>"
+            "<b><i>Step 2: Convert</i></b> Converts EXRs to SF6<br>"
+            "<b><i>.241101895</i></b> via headless Noesis (<code>-b</code>).<br>"
+            "<b><i>Step 3: Copy</i></b> Overwrites the converted files<br>"
+            "into the Fluffy Mod Manager folder.",
+        ),
+        _create_sf6_mod_files_from_window,
+        pressed_color=(76, 42, 104),
+        hover_color=(197, 76, 255),
+    )
+
     # Footer
     cmds.separator(height=2, style="none")
     cmds.rowLayout(
@@ -2745,6 +2809,405 @@ def _toggle_tooltips_from_window(*_):
             hover_filter.hover_style if hovered else hover_filter.normal_style
         )
     show_completion_message("Tooltips: {}.".format("ON" if new_state else "OFF"))
+
+
+def _sf6_path_row_specs():
+    return (
+        (
+            STEP_SF6_SBS,
+            1,
+            BUTTON_SF6_SBS_FOLDER,
+            BUTTON_SF6_SBS_LOCATION,
+            SF6_SBS_PLACEHOLDER,
+            OPTION_VAR_SF6_SBS_PATH,
+            OPTION_VAR_SF6_SBS_HISTORY,
+            True,
+            "Select Substance Designer .sbs File",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the Substance Designer<br>"
+                "<b><i>.sbs file</i></b> (e.g. Hair_Texture_Repacking_06.sbs).<br>"
+                "Right-click the path box for saved history.",
+            ),
+        ),
+        (
+            STEP_SF6_NOESIS_INSTALL,
+            2,
+            BUTTON_SF6_NOESIS_INSTALL_FOLDER,
+            BUTTON_SF6_NOESIS_INSTALL_LOCATION,
+            SF6_NOESIS_INSTALL_PLACEHOLDER,
+            OPTION_VAR_SF6_NOESIS_INSTALL_PATH,
+            OPTION_VAR_SF6_NOESIS_INSTALL_HISTORY,
+            False,
+            "Select Noesis Installation Folder",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the folder containing<br>"
+                "<b><i>Noesis.exe</i></b> (e.g. noesisv4474).<br>"
+                "Right-click the path box for saved history.",
+            ),
+        ),
+        (
+            STEP_SF6_NOESIS_EXPORT,
+            3,
+            BUTTON_SF6_NOESIS_EXPORT_FOLDER,
+            BUTTON_SF6_NOESIS_EXPORT_LOCATION,
+            SF6_NOESIS_EXPORT_PLACEHOLDER,
+            OPTION_VAR_SF6_NOESIS_EXPORT_PATH,
+            OPTION_VAR_SF6_NOESIS_EXPORT_HISTORY,
+            False,
+            "Select Noesis Export / Working Folder",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the folder containing the<br>"
+                "source <b><i>.exr</i></b> textures and original<br>"
+                "<b><i>.241101895</i></b> files for Noesis conversion.<br>"
+                "Right-click the path box for saved history.",
+            ),
+        ),
+        (
+            STEP_SF6_MOD_FILES,
+            4,
+            BUTTON_SF6_MOD_FILES_FOLDER,
+            BUTTON_SF6_MOD_FILES_LOCATION,
+            SF6_MOD_FILES_PLACEHOLDER,
+            OPTION_VAR_SF6_MOD_FILES_PATH,
+            OPTION_VAR_SF6_MOD_FILES_HISTORY,
+            False,
+            "Select Fluffy Mod Manager Destination Folder",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the Fluffy Mod Manager<br>"
+                "<b><i>MOD destination folder</i></b> where converted<br>"
+                "<b><i>.241101895</i></b> files will be copied.<br>"
+                "Right-click the path box for saved history.",
+            ),
+        ),
+    )
+
+
+def _read_path_history(option_var_name):
+    raw = read_option_var_string(option_var_name, "[]")
+    try:
+        items = json.loads(raw)
+        if isinstance(items, list):
+            return [str(p) for p in items if isinstance(p, str) and p]
+    except (ValueError, TypeError):
+        pass
+    return []
+
+
+def _record_path_history(option_var_name, path, max_entries=8):
+    if not path:
+        return
+    history = [p for p in _read_path_history(option_var_name) if p != path]
+    history.insert(0, path)
+    write_option_var_string(option_var_name, json.dumps(history[:max_entries]))
+
+
+def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
+    current_path = read_option_var_string(path_var)
+    if current_path:
+        display_text = (
+            os.path.basename(current_path)
+            if current_path.lower().endswith(".sbs")
+            else condensed_folder_path(current_path, last_folder_only=True)
+        )
+    else:
+        display_text = placeholder
+    cmds.iconTextButton(
+        loc_ctrl,
+        edit=True,
+        label=display_text,
+        annotation=current_path or "",
+    )
+    style_path_selector_controls(icon_ctrl, loc_ctrl, bool(current_path))
+
+
+def _choose_sf6_path(icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption):
+    try:
+        current_path = read_option_var_string(path_var)
+        starting_dir = (
+            os.path.dirname(current_path)
+            if is_file and current_path and os.path.isfile(current_path)
+            else (
+                current_path
+                if (not is_file and current_path and os.path.isdir(current_path))
+                else project_root()
+            )
+        )
+        dialog_kwargs = dict(
+            fileMode=1 if is_file else 3,
+            dialogStyle=2,
+            caption=caption,
+            okCaption="Select",
+            startingDirectory=starting_dir,
+        )
+        if is_file:
+            dialog_kwargs["fileFilter"] = "Substance Designer (*.sbs)"
+        selected = cmds.fileDialog2(**dialog_kwargs)
+        if not selected:
+            return
+        chosen = os.path.normpath(selected[0])
+        write_option_var_string(path_var, chosen)
+        _record_path_history(hist_var, chosen)
+        _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
+    except Exception as error:
+        cmds.warning("[X-Gen Template Tool] Path selection failed: {}".format(error))
+        show_message("Path Selection Error", str(error), icon="critical")
+
+
+def _select_sf6_history_item(icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, chosen):
+    write_option_var_string(path_var, chosen)
+    _record_path_history(hist_var, chosen)
+    _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
+
+
+def _populate_sf6_history_menu(menu_name, icon_ctrl, loc_ctrl, placeholder, path_var, hist_var):
+    cmds.popupMenu(menu_name, edit=True, deleteAllItems=True)
+    history = _read_path_history(hist_var)
+    if not history:
+        cmds.menuItem(
+            parent=menu_name,
+            label="(No saved paths yet)",
+            enable=False,
+        )
+        return
+    for item_path in history:
+        label = (
+            os.path.basename(item_path)
+            if item_path.lower().endswith(".sbs")
+            else condensed_folder_path(item_path, last_folder_only=True)
+        )
+        cmds.menuItem(
+            parent=menu_name,
+            label=label,
+            annotation=item_path,
+            command=lambda *_args, p=item_path: _select_sf6_history_item(
+                icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, p
+            ),
+        )
+
+
+def _build_sf6_path_row(
+    step_ctrl,
+    number,
+    icon_ctrl,
+    loc_ctrl,
+    placeholder,
+    path_var,
+    hist_var,
+    is_file,
+    caption,
+    help_html,
+):
+    cmds.separator(height=3, style="none")
+    cmds.rowLayout(
+        numberOfColumns=3,
+        adjustableColumn=3,
+        columnWidth3=(
+            ROW_NUMBER_WIDTH,
+            22,
+            WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH - 22,
+        ),
+        columnAttach3=("both", "both", "both"),
+        height=FIELD_ROW_HEIGHT,
+        backgroundColor=(0.31, 0.19, 0.40),
+    )
+    _step_number(step_ctrl, number, number_color=(0.69, 0.42, 0.88))
+    cmds.text(step_ctrl, edit=True, annotation=help_html)
+    browse_cb = lambda *_args: _choose_sf6_path(
+        icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption
+    )
+    cmds.iconTextButton(
+        icon_ctrl,
+        style="iconOnly",
+        image="folder-closed.png",
+        width=22,
+        height=FIELD_HEIGHT,
+        backgroundColor=(0.31, 0.19, 0.40),
+        command=browse_cb,
+    )
+    cmds.iconTextButton(
+        loc_ctrl,
+        style="textOnly",
+        label=placeholder,
+        height=FIELD_HEIGHT,
+        align="left",
+        backgroundColor=FIELD_COLOR,
+        annotation=read_option_var_string(path_var) or "",
+        command=browse_cb,
+    )
+    popup_name = "{}_HistoryMenu".format(loc_ctrl)
+    cmds.popupMenu(
+        popup_name,
+        parent=loc_ctrl,
+        button=3,
+        postMenuCommand=lambda *_args: _populate_sf6_history_menu(
+            popup_name, icon_ctrl, loc_ctrl, placeholder, path_var, hist_var
+        ),
+    )
+    cmds.setParent("..")
+    _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
+
+
+def _create_sf6_mod_files_from_window(*_):
+    import maya.utils
+    import shutil
+    import subprocess
+    import threading
+    from characters import mod_processed_export
+
+    monitor = None
+    try:
+        sbs_path = read_option_var_string(OPTION_VAR_SF6_SBS_PATH)
+        noesis_install_dir = read_option_var_string(OPTION_VAR_SF6_NOESIS_INSTALL_PATH)
+        noesis_export_dir = read_option_var_string(OPTION_VAR_SF6_NOESIS_EXPORT_PATH)
+        mod_files_dir = read_option_var_string(OPTION_VAR_SF6_MOD_FILES_PATH)
+
+        options = confirm_create_sf6_mod_files(
+            sbs_path=sbs_path,
+            noesis_install_dir=noesis_install_dir,
+            noesis_export_dir=noesis_export_dir,
+            mod_files_dir=mod_files_dir,
+        )
+        if options is None:
+            return
+        run_repack, run_noesis, run_copy = options
+        if not any(options):
+            show_completion_message("No SF6 mod steps selected; nothing was run.")
+            return
+
+        stages = []
+        if run_repack:
+            stages.append(
+                {
+                    "key": "sf6_repack",
+                    "label": "SF6 Textures Repack (substance designer)",
+                    "settings": os.path.basename(sbs_path) if sbs_path else "Default .sbs",
+                }
+            )
+        if run_noesis:
+            stages.append(
+                {
+                    "key": "sf6_noesis",
+                    "label": "Texture Format Conversion (noesis)",
+                    "settings": "Headless ?cmode -b / .241101895",
+                }
+            )
+        if run_copy:
+            stages.append(
+                {
+                    "key": "sf6_copy",
+                    "label": "Copy Textures To MOD (fluffy mod manager)",
+                    "settings": "Overwrite 4 .241101895 files",
+                }
+            )
+
+        monitor = RenderProgressMonitor(
+            conversion_enabled=False,
+            stages=stages,
+            continue_on_finish=True,
+            title="Create SF6 Mod Files Progress",
+        )
+        monitor.start()
+        qt_app = load_qt().QtWidgets.QApplication.instance()
+
+        def _pump():
+            if qt_app is not None:
+                qt_app.processEvents()
+
+        # Step 1: SF6 Textures Repack (Substance Designer CLI)
+        if run_repack:
+            monitor.start_texture("sf6_repack", 25, "Baseline timing (~25s)")
+            monitor.set_phase("sf6_repack", "Repacking textures with Substance Designer CLI")
+            repack_script = os.path.normpath(
+                os.path.join(
+                    os.path.dirname(os.path.dirname(__file__)),
+                    "sp_export_hair_repack.py",
+                )
+            )
+            py_exe = shutil.which("python") or shutil.which("py")
+            if not py_exe:
+                raise RuntimeError("Could not find system python on PATH.")
+            cmd = [py_exe, "-u", repack_script]
+            if sbs_path:
+                cmd.extend(["--sbs", sbs_path])
+            no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=no_win,
+            )
+
+            def _drain():
+                for raw_line in proc.stdout:
+                    text = raw_line.rstrip()
+                    if text:
+                        maya.utils.executeDeferred(
+                            lambda t=text: print("[SP Export] " + t)
+                        )
+
+            drain = threading.Thread(target=_drain, daemon=True)
+            drain.start()
+            while proc.poll() is None:
+                if monitor.is_cancel_requested():
+                    proc.terminate()
+                    break
+                _pump()
+                time.sleep(0.05)
+            drain.join(timeout=5)
+            if monitor.is_cancel_requested():
+                monitor.finish(False, "Canceled by user.", canceled=True)
+                show_completion_message("SF6 mod file creation canceled.")
+                return
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    "SF6 Textures Repack failed with exit code {}.".format(proc.returncode)
+                )
+            monitor.complete_texture("sf6_repack")
+
+        # Step 2: Texture Format Conversion (Noesis) ONLY
+        if run_noesis:
+            monitor.start_texture("sf6_noesis", 15, "Baseline timing (~15s)")
+            monitor.set_phase("sf6_noesis", "Converting EXRs to .241101895 via Noesis")
+            _pump()
+            mod_processed_export.convert_textures_noesis(
+                noesis_install_dir=noesis_install_dir or None,
+                export_dir=noesis_export_dir or None,
+                log_fn=lambda msg: print(msg),
+            )
+            monitor.complete_texture("sf6_noesis")
+
+        # Step 3: Copy Textures To MOD (Fluffy Mod Manager) ONLY
+        if run_copy:
+            monitor.start_texture("sf6_copy", 2, "Baseline timing (~2s)")
+            monitor.set_phase("sf6_copy", "Copying .241101895 files to mod folder")
+            _pump()
+            mod_processed_export.copy_textures_to_mod(
+                export_dir=noesis_export_dir or None,
+                mod_dir=mod_files_dir or None,
+                log_fn=lambda msg: print(msg),
+            )
+            monitor.complete_texture("sf6_copy")
+
+        # Finish: do NOT open evaluation tabs; Continue button turns green & clickable
+        monitor.finish(True, "Complete: SF6 mod files are ready.")
+        show_completion_message("SF6 mod files created.")
+        print("TASK COMPLETED")
+    except Exception as error:
+        if monitor is not None:
+            try:
+                monitor.finish(False, "Failed: {}".format(error))
+            except OSError:
+                pass
+        cmds.warning("[X-Gen Template Tool] Create SF6 Mod Files failed: {}".format(error))
+        show_message("Create SF6 Mod Files Error", str(error), icon="critical")
 
 
 def _footer_spacer():

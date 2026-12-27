@@ -18,6 +18,12 @@ _RENDER_CHECKBOX_OPTION_VARS = (
     "xGenToolsRenderHairDisplay",
 )
 
+_SF6_CHECKBOX_OPTION_VARS = (
+    "xGenToolsSf6Repack",
+    "xGenToolsSf6NoesisConvert",
+    "xGenToolsSf6CopyToMod",
+)
+
 
 def show_message(title, message, icon="information"):
     cmds.confirmDialog(
@@ -285,6 +291,106 @@ def confirm_render_textures_run(
         color_checkbox.isChecked(),
         opacity_checkbox.isChecked(),
         hair_display_checkbox.isChecked(),
+    )
+
+
+def confirm_create_sf6_mod_files(
+    sbs_path="",
+    noesis_install_dir="",
+    noesis_export_dir="",
+    mod_files_dir="",
+):
+    dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
+        "Create SF6 Mod Files?"
+    )
+    dialog.setMinimumWidth(420)
+    rich_text = getattr(QtCore.Qt, "RichText", None)
+    if rich_text is None:
+        rich_text = QtCore.Qt.TextFormat.RichText
+
+    intro = QtWidgets.QLabel(
+        "<b><i>Select which SF6 mod file step(s) to run:</i></b>",
+        dialog,
+    )
+    intro.setTextFormat(rich_text)
+    intro.setWordWrap(True)
+    content_layout.addWidget(intro)
+    content_layout.addSpacing(6)
+
+    def add_sf6_option(label, detail_text, option_var_name):
+        option_layout = QtWidgets.QHBoxLayout()
+        option_layout.setSpacing(4)
+        option_layout.setContentsMargins(0, 0, 0, 0)
+
+        checkbox = QtWidgets.QCheckBox(dialog)
+        checkbox.setChecked(read_option_var_bool(option_var_name, True))
+        checkbox.toggled.connect(
+            lambda checked, name=option_var_name: write_option_var_bool(
+                name, checked
+            )
+        )
+        checkbox.setFixedWidth(18)
+        align_top = getattr(QtCore.Qt, "AlignTop", None)
+        if align_top is None:
+            align_top = QtCore.Qt.AlignmentFlag.AlignTop
+        option_layout.addWidget(checkbox, 0, align_top)
+
+        detail = QtWidgets.QLabel(dialog)
+        detail.setTextFormat(rich_text)
+        detail.setWordWrap(True)
+        detail.setText(
+            "<b>{}</b><br><i>&nbsp;&nbsp;{}</i>".format(
+                html.escape(label, quote=True),
+                html.escape(detail_text, quote=True),
+            )
+        )
+        option_layout.addWidget(detail)
+        content_layout.addLayout(option_layout)
+        content_layout.addSpacing(5)
+        return checkbox
+
+    repack_checkbox = add_sf6_option(
+        "SF6 Textures Repack (substance designer)",
+        os.path.basename(sbs_path) if sbs_path else "Default .sbs file",
+        _SF6_CHECKBOX_OPTION_VARS[0],
+    )
+    noesis_checkbox = add_sf6_option(
+        "Texture Format Conversion (noesis)",
+        noesis_export_dir if noesis_export_dir else "Default Noesis export folder",
+        _SF6_CHECKBOX_OPTION_VARS[1],
+    )
+    copy_checkbox = add_sf6_option(
+        "Copy Textures To MOD (fluffy mod manager)",
+        mod_files_dir if mod_files_dir else "Default MOD files folder",
+        _SF6_CHECKBOX_OPTION_VARS[2],
+    )
+
+    button_row = QtWidgets.QHBoxLayout()
+    button_row.addStretch(1)
+    continue_button = QtWidgets.QPushButton("Continue", dialog)
+    cancel_button = QtWidgets.QPushButton("Cancel", dialog)
+    cancel_button.setDefault(True)
+    continue_button.clicked.connect(dialog.accept)
+    cancel_button.clicked.connect(dialog.reject)
+    button_row.addWidget(continue_button)
+    button_row.addWidget(cancel_button)
+    button_row.addStretch(1)
+    layout.addLayout(button_row, 1, 0, 1, 2)
+
+    execute = getattr(dialog, "exec", None)
+    if execute is None:
+        execute = dialog.exec_
+    execute()
+
+    accepted = getattr(QtWidgets.QDialog, "Accepted", None)
+    if accepted is None:
+        accepted = QtWidgets.QDialog.DialogCode.Accepted
+    if dialog.result() != accepted:
+        return None
+    return (
+        repack_checkbox.isChecked(),
+        noesis_checkbox.isChecked(),
+        copy_checkbox.isChecked(),
     )
 
 

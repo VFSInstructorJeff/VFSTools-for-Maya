@@ -80,26 +80,45 @@ def _in_view_message(msg: str, stay_ms: int = 2500) -> None:
         pass
 
 
-def _run_export() -> None:
-    if not os.path.isfile(NOESIS_EXE):
-        raise FileNotFoundError(f"Noesis executable not found: {NOESIS_EXE}")
-    if not os.path.isdir(SOURCE_DIR):
-        raise FileNotFoundError(f"Source directory not found: {SOURCE_DIR}")
-    os.makedirs(DEST_DIR, exist_ok=True)
+def _resolve_noesis_exe(noesis_install_dir: str | None = None) -> str:
+    if noesis_install_dir:
+        candidate = os.path.join(noesis_install_dir, "Noesis.exe")
+        if os.path.isfile(candidate):
+            return candidate
+        if os.path.isfile(noesis_install_dir):
+            return noesis_install_dir
+        raise FileNotFoundError(f"Noesis.exe not found in: {noesis_install_dir}")
+    return NOESIS_EXE
+
+
+def convert_textures_noesis(
+    noesis_install_dir: str | None = None,
+    export_dir: str | None = None,
+    log_fn=None,
+) -> list[tuple[str, str]]:
+    """Run only the headless Noesis EXR -> SF6 .241101895 conversion step."""
+    emit = log_fn or _log
+    noesis_exe = _resolve_noesis_exe(noesis_install_dir)
+    src_dir = export_dir or SOURCE_DIR
+
+    if not os.path.isfile(noesis_exe):
+        raise FileNotFoundError(f"Noesis executable not found: {noesis_exe}")
+    if not os.path.isdir(src_dir):
+        raise FileNotFoundError(f"Noesis export directory not found: {src_dir}")
 
     exported_paths = []
     for exr_name in TARGET_FILES:
-        src_exr = os.path.join(SOURCE_DIR, exr_name)
+        src_exr = os.path.join(src_dir, exr_name)
         if not os.path.isfile(src_exr):
             raise FileNotFoundError(f"Input EXR not found: {src_exr}")
 
         out_name = _output_filename(exr_name)
-        dst_tex = os.path.join(SOURCE_DIR, out_name)
+        dst_tex = os.path.join(src_dir, out_name)
 
         # Explicitly pass target .tex.241101895 path and -b (batch/no-prompt)
         # so fmt_RE_MESH.py injects the matching original silently without appending "out".
-        cmd = [NOESIS_EXE, "?cmode", src_exr, dst_tex, "-b"]
-        _log(f"[MOD_Processed] Exporting: {exr_name} -> {out_name}")
+        cmd = [noesis_exe, "?cmode", src_exr, dst_tex, "-b"]
+        emit(f"[MOD_Processed] Exporting: {exr_name} -> {out_name}")
 
         proc = subprocess.run(
             cmd,
@@ -112,7 +131,7 @@ def _run_export() -> None:
         )
         if proc.stdout and proc.stdout.strip():
             for line in proc.stdout.strip().splitlines():
-                _log(f"  [Noesis] {line}")
+                emit(f"  [Noesis] {line}")
 
         if proc.returncode != 0:
             raise RuntimeError(
@@ -121,7 +140,7 @@ def _run_export() -> None:
 
         # Safety cleanup: if Noesis ever writes .texout.241101895, rename it cleanly.
         texout_name = out_name.replace(".tex.", ".texout.")
-        texout_path = os.path.join(SOURCE_DIR, texout_name)
+        texout_path = os.path.join(src_dir, texout_name)
         if os.path.isfile(texout_path):
             os.replace(texout_path, dst_tex)
 
@@ -129,16 +148,43 @@ def _run_export() -> None:
             raise FileNotFoundError(f"Expected exported file missing: {dst_tex}")
 
         exported_paths.append((out_name, dst_tex))
-        _log(f"[MOD_Processed] OK: {dst_tex}")
+        emit(f"[MOD_Processed] OK: {dst_tex}")
 
-    # Copy (overwrite) all 4 .241101895 files into the Fluffy Mod Manager destination folder
-    _log(f"[MOD_Processed] Copying {len(exported_paths)} file(s) to mod folder:")
-    _log(f"  {DEST_DIR}")
-    for out_name, src_tex in exported_paths:
-        mod_dst = os.path.join(DEST_DIR, out_name)
+    return exported_paths
+
+
+def copy_textures_to_mod(
+    export_dir: str | None = None,
+    mod_dir: str | None = None,
+    log_fn=None,
+) -> list[str]:
+    """Run only the file copy step: copy the 4 .241101895 textures to the mod folder."""
+    emit = log_fn or _log
+    src_dir = export_dir or SOURCE_DIR
+    dst_dir = mod_dir or DEST_DIR
+
+    if not os.path.isdir(src_dir):
+        raise FileNotFoundError(f"Noesis export directory not found: {src_dir}")
+    os.makedirs(dst_dir, exist_ok=True)
+
+    emit(f"[MOD_Processed] Copying {len(TARGET_FILES)} file(s) to mod folder:")
+    emit(f"  {dst_dir}")
+    copied = []
+    for exr_name in TARGET_FILES:
+        out_name = _output_filename(exr_name)
+        src_tex = os.path.join(src_dir, out_name)
+        if not os.path.isfile(src_tex):
+            raise FileNotFoundError(f"Converted texture not found to copy: {src_tex}")
+        mod_dst = os.path.join(dst_dir, out_name)
         shutil.copy2(src_tex, mod_dst)
-        _log(f"[MOD_Processed] Copied: {mod_dst}")
+        copied.append(mod_dst)
+        emit(f"[MOD_Processed] Copied: {mod_dst}")
+    return copied
 
+
+def _run_export() -> None:
+    convert_textures_noesis()
+    copy_textures_to_mod()
     _log("TASK COMPLETED")
     _in_view_message("MOD_Processed: TASK COMPLETED", stay_ms=2500)
 

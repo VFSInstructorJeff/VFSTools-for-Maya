@@ -519,7 +519,8 @@ def cook_and_render(
 # ---------------------------------------------------------------------------
 # Entry Point
 # ---------------------------------------------------------------------------
-def main() -> None:
+def main(sbs_path: Optional[Path] = None) -> None:
+    target_sbs = Path(sbs_path) if sbs_path else SBS_FILE
     print("=== SP Export: Hair Texture Repacking ===")
     print(f"[Init] pysbs detected: {_has_pysbs()} (using Substance Designer CLI + XML)")
     tools = _find_sd_cli(SD_INSTALL_DIR)
@@ -532,15 +533,15 @@ def main() -> None:
             raise FileNotFoundError(f"Missing input texture: {tex_path}")
         print(f"  OK: {tex_path}")
 
-    if not SBS_FILE.is_file():
-        raise FileNotFoundError(f"Missing Substance Designer file: {SBS_FILE}")
-    print(f"  OK: {SBS_FILE}")
+    if not target_sbs.is_file():
+        raise FileNotFoundError(f"Missing Substance Designer file: {target_sbs}")
+    print(f"  OK: {target_sbs}")
 
     # Steps 2-6: Update portals, save .sbs, cook & render outputs
     export_settings = update_sbs_portals(
-        SBS_FILE, TEXTURE_DIR, TARGET_GRAPH_NAME, PORTAL_TEXTURE_MAP
+        target_sbs, TEXTURE_DIR, TARGET_GRAPH_NAME, PORTAL_TEXTURE_MAP
     )
-    exported = cook_and_render(tools, SBS_FILE, TARGET_GRAPH_NAME, export_settings)
+    exported = cook_and_render(tools, target_sbs, TARGET_GRAPH_NAME, export_settings)
 
     print(f"[Done] Exported {len(exported)} texture(s):")
     for path in exported:
@@ -548,4 +549,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Headless Substance Designer hair texture repack.")
+    parser.add_argument("--sbs", type=Path, default=None, help="Override path to Hair_Texture_Repacking_06.sbs")
+    args = parser.parse_args()
+    main(sbs_path=args.sbs)
