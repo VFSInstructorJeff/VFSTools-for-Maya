@@ -1252,6 +1252,38 @@ def _finish_if_render_canceled(monitor, bake_seconds, render_seconds):
     return True
 
 
+def _write_tga_preview(tga_path, preview_path):
+    """Convert a .tga texture to a temporary .png so Qt QPixmap can display it."""
+    import shutil
+    import subprocess
+
+    py_exe = shutil.which("python") or shutil.which("py")
+    if not py_exe:
+        raise RuntimeError(
+            "Could not find system python on PATH to preview '{}'.".format(tga_path)
+        )
+    no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    code = (
+        "import sys; from PIL import Image; "
+        "Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2], format='PNG')"
+    )
+    proc = subprocess.run(
+        [py_exe, "-c", code, tga_path, preview_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=no_win,
+    )
+    if proc.returncode != 0 or not os.path.isfile(preview_path):
+        raise RuntimeError(
+            "Could not generate TGA preview for '{}': {}".format(
+                tga_path, (proc.stdout or "").strip()
+            )
+        )
+
+
 def _show_rendered_textures(rendered_textures):
     """Open the tabbed viewer with a tab for each finished render."""
     try:
@@ -1259,12 +1291,22 @@ def _show_rendered_textures(rendered_textures):
             entries = []
             for label, output_path in rendered_textures:
                 entry = [label, output_path]
-                if output_path.lower().endswith(".exr"):
+                lower_path = output_path.lower()
+                if lower_path.endswith(".exr"):
                     preview_path = os.path.join(
                         preview_folder, "{}.png".format(len(entries))
                     )
                     try:
                         write_exr_preview(output_path, preview_path)
+                        entry.append(preview_path)
+                    except (OSError, RuntimeError) as error:
+                        cmds.warning("[X-Gen Template Tool] {}".format(error))
+                elif lower_path.endswith(".tga"):
+                    preview_path = os.path.join(
+                        preview_folder, "{}.png".format(len(entries))
+                    )
+                    try:
+                        _write_tga_preview(output_path, preview_path)
                         entry.append(preview_path)
                     except (OSError, RuntimeError) as error:
                         cmds.warning("[X-Gen Template Tool] {}".format(error))
@@ -1283,18 +1325,23 @@ def _render_textures_from_window(*_):
     normal_map_created = False
     color_variation_created = False
     opacity_map_created = False
+    hair_display_created = False
     monitor = None
     bake_seconds = None
     arnold_render_seconds = None
     try:
+        from characters.build_hair_display import OUT_TGA as HAIR_DISPLAY_TGA
+
         normal_output_path = _normal_map_output_path()
         color_output_path = _color_variation_output_path()
         opacity_output_path = _opacity_map_output_path()
+        hair_display_output_path = str(HAIR_DISPLAY_TGA)
         source_group = _scene_transform_named(GEO_GROUP_NAME)
         render_options = confirm_render_textures_run(
             normal_output_path,
             color_output_path,
             opacity_output_path,
+            hair_display_output_path,
         )
         if render_options is None:
             return
@@ -1303,6 +1350,7 @@ def _render_textures_from_window(*_):
             render_normal_map,
             render_color_variation_enabled,
             render_opacity_enabled,
+            render_hair_display_enabled,
         ) = render_options
         texture_render_options = render_options[1:]
         if not convert_to_geometry and not any(texture_render_options):
@@ -1404,6 +1452,14 @@ def _render_textures_from_window(*_):
                         opacity_arnold_resolution,
                         "Camera AA 6",
                     ),
+                }
+            )
+        if render_hair_display_enabled:
+            monitor_stages.append(
+                {
+                    "key": "hair_display",
+                    "label": "GSCT_HairDisplay (photocraft)",
+                    "settings": "PhotoCraft CLI / 32-bit TGA",
                 }
             )
         monitor = RenderProgressMonitor(
@@ -1718,6 +1774,88 @@ def _render_textures_from_window(*_):
                 return
             monitor.complete_texture("opacity")
 
+        if render_hair_display_enabled:
+            import maya.utils
+            import shutil
+            import subprocess
+            import threading
+
+            monitor.start_texture(
+                "hair_display",
+                32,
+                "Baseline timing (~32s)",
+            )
+            monitor.set_phase(
+                "hair_display",
+                "Building GSCT_HairDisplay.tga with PhotoCraft CLI",
+            )
+            hair_script_path = os.path.normpath(
+                os.path.join(
+                    os.path.dirname(os.path.dirname(__file__)),
+                    "build_hair_display.py",
+                )
+            )
+            py_exe = shutil.which("python") or shutil.which("py")
+            if not py_exe:
+                raise RuntimeError(
+                    "Could not find system python on PATH to run build_hair_display.py."
+                )
+            no_win = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.Popen(
+                [py_exe, "-u", hair_script_path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=no_win,
+            )
+            log_lines = []
+
+            def _drain_hair_stdout():
+                for raw_line in proc.stdout:
+                    text = raw_line.rstrip()
+                    if text:
+                        log_lines.append(text)
+                        maya.utils.executeDeferred(
+                            lambda t=text: print("[HairTex] " + t)
+                        )
+
+            drain_thread = threading.Thread(
+                target=_drain_hair_stdout, daemon=True
+            )
+            drain_thread.start()
+            qt_app = load_qt().QtWidgets.QApplication.instance()
+            while proc.poll() is None:
+                if monitor.is_cancel_requested():
+                    proc.terminate()
+                    break
+                if qt_app is not None:
+                    qt_app.processEvents()
+                time.sleep(0.05)
+            drain_thread.join(timeout=5)
+            if _finish_if_render_canceled(
+                monitor,
+                bake_seconds,
+                arnold_render_seconds,
+            ):
+                return
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    "GSCT_HairDisplay (photocraft) failed with exit code {}.".format(
+                        proc.returncode
+                    )
+                )
+            if not os.path.isfile(hair_display_output_path):
+                raise RuntimeError(
+                    "PhotoCraft did not write '{}'.".format(
+                        hair_display_output_path
+                    )
+                )
+            hair_display_created = True
+            monitor.complete_texture("hair_display")
+
         completed_outputs = []
         rendered_textures = []
         if render_normal_map:
@@ -1729,6 +1867,9 @@ def _render_textures_from_window(*_):
         if render_opacity_enabled:
             completed_outputs.append("opacity map")
             rendered_textures.append(("Opacity Map", opacity_output_path))
+        if render_hair_display_enabled:
+            completed_outputs.append("GSCT_HairDisplay")
+            rendered_textures.append(("GSCT_HairDisplay", hair_display_output_path))
         try:
             monitor.finish(
                 True,
@@ -1745,6 +1886,7 @@ def _render_textures_from_window(*_):
             "Rendered {}.".format(" and ".join(completed_outputs))
         )
         _show_rendered_textures(rendered_textures)
+        print("TASK COMPLETED")
     except Exception as error:
         canceled_by_user = (
             monitor is not None and monitor.is_cancel_requested()
@@ -1785,6 +1927,8 @@ def _render_textures_from_window(*_):
             )
         if opacity_map_created:
             message += "\n\nThe opacity-map EXR remains in the render folder."
+        if hair_display_created:
+            message += "\n\nThe GSCT_HairDisplay.tga remains in sourceimages."
         cmds.warning("[X-Gen Template Tool] Render Textures failed: {}".format(error))
         show_message("Render Textures Error", message, icon="critical")
 

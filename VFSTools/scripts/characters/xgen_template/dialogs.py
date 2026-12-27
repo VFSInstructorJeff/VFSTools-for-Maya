@@ -15,6 +15,7 @@ _RENDER_CHECKBOX_OPTION_VARS = (
     "xGenToolsRenderNormalMap",
     "xGenToolsRenderColorVariation",
     "xGenToolsRenderOpacity",
+    "xGenToolsRenderHairDisplay",
 )
 
 
@@ -144,6 +145,7 @@ def confirm_render_textures_run(
     normal_output_path,
     color_output_path,
     opacity_output_path,
+    hair_display_output_path=None,
 ):
     dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
         "Render Textures?"
@@ -231,6 +233,24 @@ def confirm_render_textures_run(
         _RENDER_CHECKBOX_OPTION_VARS[3],
     )
 
+    separator = QtWidgets.QFrame(dialog)
+    separator_shape = getattr(QtWidgets.QFrame, "HLine", None)
+    if separator_shape is None:
+        separator_shape = QtWidgets.QFrame.Shape.HLine
+    separator_shadow = getattr(QtWidgets.QFrame, "Sunken", None)
+    if separator_shadow is None:
+        separator_shadow = QtWidgets.QFrame.Shadow.Sunken
+    separator.setFrameShape(separator_shape)
+    separator.setFrameShadow(separator_shadow)
+    content_layout.addWidget(separator)
+    content_layout.addSpacing(5)
+
+    hair_display_checkbox = add_render_option(
+        "GSCT_HairDisplay (photocraft)",
+        hair_display_output_path or "GSCT_HairDisplay.tga",
+        _RENDER_CHECKBOX_OPTION_VARS[4],
+    )
+
     convert_checkbox.toggled.connect(
         lambda checked: write_option_var_bool(
             _RENDER_CHECKBOX_OPTION_VARS[0], checked
@@ -264,6 +284,7 @@ def confirm_render_textures_run(
         normal_checkbox.isChecked(),
         color_checkbox.isChecked(),
         opacity_checkbox.isChecked(),
+        hair_display_checkbox.isChecked(),
     )
 
 
