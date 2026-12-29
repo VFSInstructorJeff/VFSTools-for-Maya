@@ -230,7 +230,14 @@ def install_dropdown_hover_effects():
 
 
 def _create_action_button_filter(
-    widget, pressed_color, hover_color, pressed_text, text_color, weight, normal_style
+    widget,
+    pressed_color,
+    hover_color,
+    pressed_text,
+    text_color,
+    weight,
+    normal_style,
+    hover_text_color=None,
 ):
     """Event filter that applies explicit colors during mouse and keyboard press / release."""
     QtCore = load_qt().QtCore
@@ -251,7 +258,7 @@ def _create_action_button_filter(
             )
         )
 
-    hover_style = color_style(hover_color, text_color)
+    hover_style = color_style(hover_color, hover_text_color or text_color)
     pressed_style = color_style(pressed_color, pressed_text)
 
     class ActionButtonFilter(QtCore.QObject):
@@ -286,6 +293,7 @@ def style_action_button(
     text_color="rgb(0, 0, 0)",
     pressed_text_color="white",
     font_weight="bold",
+    hover_text_color=None,
 ):
     button = find_widget(control_name)
     if button is None:
@@ -303,6 +311,7 @@ def style_action_button(
         text_color,
         font_weight,
         normal_style,
+        hover_text_color=hover_text_color,
     )
     button.installEventFilter(effect)
     _ACTION_BUTTON_FILTERS.append(effect)

@@ -1,4 +1,4 @@
-"""Names, sizes, labels and option-variable keys shared by the X-Gen Haircard Tool modules."""
+"""Names, sizes, labels and option-variable keys shared by the X-Gen HairCards Tools modules."""
 
 import os
 import re
@@ -6,7 +6,7 @@ import re
 WORKSPACE_CONTROL_NAME = "xGenToolsWorkspaceControl"
 SCROLL_LAYOUT_NAME = "xGenToolsScrollLayout"
 LEGACY_WINDOW_NAME = "xGenToolsWindow"
-WINDOW_TITLE = "X-Gen Haircard Tool"
+WINDOW_TITLE = "X-Gen HairCards Tools"
 
 # Names of the individual controls in the panel (also used to find them from Qt)
 MENU_TEMPLATE = "xGenToolsTemplatePath"
@@ -89,8 +89,8 @@ FOOTER_AUTHOR = "xGenToolsFooterAuthor"
 FOOTER_VERSION = "xGenToolsFooterVersion"
 
 # Layout
-WINDOW_WIDTH = 180
-WINDOW_CONTENT_WIDTH = WINDOW_WIDTH - 10
+WINDOW_CONTENT_WIDTH = 200
+WINDOW_WIDTH = WINDOW_CONTENT_WIDTH + 16 + 16  # 200px content + 16px scrollbar + frame/breather
 WINDOW_HEIGHT = 700
 SECTION_HEADER_HEIGHT = 25
 FIELD_HEIGHT = 20

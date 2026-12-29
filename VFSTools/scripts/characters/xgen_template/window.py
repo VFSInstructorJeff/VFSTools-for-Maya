@@ -1,4 +1,4 @@
-"""The dockable X-Gen Haircard Tool panel: building it and the callbacks behind its buttons."""
+"""The dockable X-Gen HairCards Tools panel: building it and the callbacks behind its buttons."""
 
 import ast
 import json
@@ -371,7 +371,7 @@ def _save_template_from_window(*_):
             action = "Overwrote" if overwriting else "Saved"
             show_completion_message("{} Template: {}.".format(action, saved_display))
     except Exception as error:
-        cmds.warning("[X-Gen Haircard Tool] Save Template failed: {}".format(error))
+        cmds.warning("[X-Gen HairCards Tools] Save Template failed: {}".format(error))
         show_message("Save Template Error", str(error), icon="critical")
 
 
@@ -437,7 +437,7 @@ def _save_all_templates_from_window(*_):
             "Saved {} {} from {}.".format(saved_count, noun, palette)
         )
     except Exception as error:
-        cmds.warning("[X-Gen Haircard Tool] Save All Templates failed: {}".format(error))
+        cmds.warning("[X-Gen HairCards Tools] Save All Templates failed: {}".format(error))
         show_message("Save All Templates Error", str(error), icon="critical")
 
 
@@ -1237,14 +1237,14 @@ def _read_render_estimate_history(
     except ValueError as error:
         cmds.warning(
             (
-                "[X-Gen Haircard Tool] Ignoring invalid render estimate history: "
+                "[X-Gen HairCards Tools] Ignoring invalid render estimate history: "
                 "{}"
             ).format(error)
         )
         return []
     if not isinstance(history, list):
         cmds.warning(
-            "[X-Gen Haircard Tool] Render estimate history is not a list; "
+            "[X-Gen HairCards Tools] Render estimate history is not a list; "
             "using the first-run estimate."
         )
         return []
@@ -1265,7 +1265,7 @@ def _record_render_estimate(
         )
     except RuntimeError as error:
         cmds.warning(
-            "[X-Gen Haircard Tool] Could not save render estimate history: {}"
+            "[X-Gen HairCards Tools] Could not save render estimate history: {}"
             .format(error)
         )
 
@@ -1332,7 +1332,7 @@ def _show_rendered_textures(rendered_textures):
                         write_exr_preview(output_path, preview_path)
                         entry.append(preview_path)
                     except (OSError, RuntimeError) as error:
-                        cmds.warning("[X-Gen Haircard Tool] {}".format(error))
+                        cmds.warning("[X-Gen HairCards Tools] {}".format(error))
                 elif lower_path.endswith(".tga"):
                     preview_path = os.path.join(
                         preview_folder, "{}.png".format(len(entries))
@@ -1341,12 +1341,12 @@ def _show_rendered_textures(rendered_textures):
                         _write_tga_preview(output_path, preview_path)
                         entry.append(preview_path)
                     except (OSError, RuntimeError) as error:
-                        cmds.warning("[X-Gen Haircard Tool] {}".format(error))
+                        cmds.warning("[X-Gen HairCards Tools] {}".format(error))
                 entries.append(entry)
             show_texture_viewer(entries)
     except Exception as error:
         cmds.warning(
-            "[X-Gen Haircard Tool] Could not open the texture viewer: {}".format(
+            "[X-Gen HairCards Tools] Could not open the texture viewer: {}".format(
                 error
             )
         )
@@ -1550,7 +1550,7 @@ def _render_textures_from_window(*_):
         except RuntimeError as estimate_error:
             cmds.warning(
                 (
-                    "[X-Gen Haircard Tool] Could not inspect source geometry "
+                    "[X-Gen HairCards Tools] Could not inspect source geometry "
                     "for the time estimate; using the low-confidence baseline: "
                     "{}"
                 ).format(estimate_error)
@@ -1911,7 +1911,7 @@ def _render_textures_from_window(*_):
             )
         except OSError as monitor_error:
             cmds.warning(
-                "[X-Gen Haircard Tool] Could not update the render monitor: "
+                "[X-Gen HairCards Tools] Could not update the render monitor: "
                 "{}".format(monitor_error)
             )
         show_completion_message(
@@ -1938,7 +1938,7 @@ def _render_textures_from_window(*_):
                 )
             except OSError as monitor_error:
                 cmds.warning(
-                    "[X-Gen Haircard Tool] Could not update the render monitor: "
+                    "[X-Gen HairCards Tools] Could not update the render monitor: "
                     "{}".format(monitor_error)
                 )
         if canceled_by_user:
@@ -1961,7 +1961,7 @@ def _render_textures_from_window(*_):
             message += "\n\nThe opacity-map EXR remains in the render folder."
         if hair_display_created:
             message += "\n\nThe GSCT_HairDisplay.tga remains in sourceimages."
-        cmds.warning("[X-Gen Haircard Tool] Render Textures failed: {}".format(error))
+        cmds.warning("[X-Gen HairCards Tools] Render Textures failed: {}".format(error))
         show_message("Render Textures Error", message, icon="critical")
 
 
@@ -1999,7 +1999,7 @@ def _open_template_folder_from_window(*_):
             raise OSError("Could not open the template folder.")
     except OSError as error:
         cmds.warning(
-            "[X-Gen Haircard Tool] Open template folder failed: {}".format(error)
+            "[X-Gen HairCards Tools] Open template folder failed: {}".format(error)
         )
         show_message("Open Folder Error", str(error), icon="critical")
 
@@ -2032,7 +2032,7 @@ def _choose_render_folder(*_):
         _refresh_render_folder_display()
     except Exception as error:
         cmds.warning(
-            "[X-Gen Haircard Tool] Select render folder failed: {}".format(error)
+            "[X-Gen HairCards Tools] Select render folder failed: {}".format(error)
         )
         show_message("Render Folder Error", str(error), icon="critical")
 
@@ -2051,12 +2051,12 @@ def _refresh_scene_ui(*_):
 
 def workspace_ui_script():
     return (
-        "from characters import xgen_haircard_tool; " "xgen_haircard_tool._build_ui()"
+        "from characters import xgen_haircards_tool; " "xgen_haircards_tool._build_ui()"
     )
 
 
 def show():
-    """Open or restore the dockable X-Gen Haircard Tool panel."""
+    """Open or restore the dockable X-Gen HairCards Tools panel."""
     if cmds.window(LEGACY_WINDOW_NAME, exists=True):
         cmds.deleteUI(LEGACY_WINDOW_NAME)
 
@@ -2154,7 +2154,15 @@ _WORKFLOW_TOOLTIP = (
 
 
 def _action_button(
-    name, label, background_color, tooltip, command, pressed_color, hover_color
+    name,
+    label,
+    background_color,
+    tooltip,
+    command,
+    pressed_color,
+    hover_color,
+    text_color="rgb(0, 0, 0)",
+    hover_text_color=None,
 ):
     cmds.button(
         name,
@@ -2168,6 +2176,8 @@ def _action_button(
         name,
         pressed_color=pressed_color,
         hover_color=hover_color,
+        text_color=text_color,
+        hover_text_color=hover_text_color,
         pressed_text_color="white",
     )
 
@@ -2306,10 +2316,33 @@ def build_ui():
     for child in cmds.layout(WORKSPACE_CONTROL_NAME, query=True, childArray=True) or []:
         cmds.deleteUI(child)
     cmds.setParent(WORKSPACE_CONTROL_NAME)
+    cmds.scrollLayout(
+        SCROLL_LAYOUT_NAME,
+        horizontalScrollBarThickness=0,
+        verticalScrollBarThickness=16,
+        childResizable=True,
+    )
+    try:
+        from characters.xgen_template.qt import find_widget
+
+        qt = load_qt()
+        scroll_widget = find_widget(SCROLL_LAYOUT_NAME)
+        if scroll_widget is not None:
+            for scroll_area in [scroll_widget] + scroll_widget.findChildren(
+                qt.QtWidgets.QScrollArea
+            ):
+                if isinstance(scroll_area, qt.QtWidgets.QScrollArea):
+                    policy = getattr(qt.QtCore.Qt, "ScrollBarAlwaysOff", None)
+                    if policy is None:
+                        policy = qt.QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                    scroll_area.setHorizontalScrollBarPolicy(policy)
+    except Exception:
+        pass
     cmds.columnLayout(
         adjustableColumn=True,
         rowSpacing=0,
         columnAttach=("both", 4),
+        columnOffset=("right", 1),
     )
 
     _action_button(
@@ -2529,13 +2562,8 @@ def build_ui():
         _install_plugins_from_window,
         pressed_color=(52, 34, 68),
         hover_color=(104, 72, 130),
-    )
-    style_action_button(
-        BUTTON_INSTALL_PLUGINS,
-        pressed_color=(52, 34, 68),
-        hover_color=(104, 72, 130),
-        text_color="rgb(185, 185, 185)",
-        pressed_text_color="white",
+        text_color="rgb(153, 153, 153)",
+        hover_text_color="white",
     )
     _begin_step_row(
         STEP_6,
@@ -2755,15 +2783,15 @@ def build_ui():
     _action_button(
         BUTTON_GS_CURVETOOLS,
         "GS CURVE TOOLS",
-        (0.32, 0.32, 0.32),
+        (0.78, 0.78, 0.78),
         _tooltip(
             235,
             "<b><i>Launches</i></b> the <b><i>GS Curve Tools</i></b> UI.<br>"
             "Select a valid <b><i>.mod</i></b> file above to enable.",
         ),
         _launch_gs_curvetools,
-        pressed_color=(50, 50, 50),
-        hover_color=(110, 110, 110),
+        pressed_color=(120, 120, 120),
+        hover_color=(255, 255, 255),
     )
     _refresh_gs_curvetools_ui()
 
@@ -2861,6 +2889,7 @@ def build_ui():
     set_footer_text_color()
     cmds.setParent("..")
 
+    cmds.setParent("..")
     cmds.setParent("..")
     set_workspace_control_fixed_width()
 
@@ -2998,7 +3027,7 @@ def _open_path_in_explorer(target_path):
         if not opened:
             raise OSError("Could not open folder in Explorer.")
     except OSError as error:
-        cmds.warning("[X-Gen Haircard Tool] Open folder failed: {}".format(error))
+        cmds.warning("[X-Gen HairCards Tools] Open folder failed: {}".format(error))
         show_message("Open Folder Error", str(error), icon="critical")
 
 
@@ -3049,6 +3078,7 @@ def _load_gs_curvetools_module(mod_path):
     for candidate in (
         mod_dir,
         os.path.join(mod_dir, "scripts"),
+        os.path.join(mod_dir, "gs_curvetools", "scripts"),
         os.path.join(mod_dir, "gs_curvetools"),
     ):
         if os.path.isdir(candidate) and candidate not in sys.path:
@@ -3089,7 +3119,7 @@ def _choose_gs_curvetools_mod(*_):
         )
     except Exception as error:
         cmds.warning(
-            "[X-Gen Haircard Tool] Could not load GS Curve Tools .mod: {}".format(error)
+            "[X-Gen HairCards Tools] Could not load GS Curve Tools .mod: {}".format(error)
         )
         show_message("GS Curve Tools Error", str(error), icon="critical")
 
@@ -3100,22 +3130,19 @@ def _launch_gs_curvetools(*_):
         if not mod_path or not os.path.isfile(mod_path):
             raise RuntimeError("Please select a valid GS Curve Tools .mod file first.")
         _load_gs_curvetools_module(mod_path)
-        for stmt in (
-            "import gs_curvetools.main as gs_ct; gs_ct.show()",
-            "import gs_curvetools; gs_curvetools.main.main()",
-            "import gs_curvetools.core as gs_core; gs_core.show()",
-        ):
-            try:
-                exec(stmt, {})
-                return
-            except Exception:
-                continue
-        import maya.mel as mel
+        import gs_curvetools.main as gs_main
 
-        mel.eval("gs_curvetools")
+        for fn_name in ("main_v2", "start_v2", "main", "start"):
+            fn = getattr(gs_main, fn_name, None)
+            if callable(fn):
+                fn()
+                return
+        raise RuntimeError(
+            "Could not find a launch function in gs_curvetools.main."
+        )
     except Exception as error:
         cmds.warning(
-            "[X-Gen Haircard Tool] Could not launch GS Curve Tools: {}".format(error)
+            "[X-Gen HairCards Tools] Could not launch GS Curve Tools: {}".format(error)
         )
         show_message("GS Curve Tools Error", str(error), icon="critical")
 
@@ -3180,7 +3207,7 @@ def _choose_sf6_path(icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_fi
         _record_path_history(hist_var, chosen)
         _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
     except Exception as error:
-        cmds.warning("[X-Gen Haircard Tool] Path selection failed: {}".format(error))
+        cmds.warning("[X-Gen HairCards Tools] Path selection failed: {}".format(error))
         show_message("Path Selection Error", str(error), icon="critical")
 
 
@@ -3435,7 +3462,7 @@ def _create_sf6_mod_files_from_window(*_):
                 monitor.finish(False, "Failed: {}".format(error))
             except OSError:
                 pass
-        cmds.warning("[X-Gen Haircard Tool] Create SF6 Mod Files failed: {}".format(error))
+        cmds.warning("[X-Gen HairCards Tools] Create SF6 Mod Files failed: {}".format(error))
         show_message("Create SF6 Mod Files Error", str(error), icon="critical")
 
 

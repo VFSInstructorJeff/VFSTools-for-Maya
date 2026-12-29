@@ -61,12 +61,12 @@ global proc shelf_VFS_Characters () {
         -manage 1
         -visible 1
         -preventOverride 0
-        -annotation "Open the X-Gen Haircard Tool panel (save / apply XGen templates, bake textures, create SF6 mod files)" 
+        -annotation "Open the X-Gen HairCards Tools panel (save / apply XGen templates, bake textures, create SF6 mod files)" 
         -enableBackground 0
         -backgroundColor 0 0 0 
         -highlightColor 0.321569 0.521569 0.65098 
         -align "center" 
-        -label "X-Gen Haircard Tool" 
+        -label "X-Gen HairCards Tools" 
         -labelOffset 0
         -rotation 0
         -flipX 0
@@ -80,7 +80,7 @@ global proc shelf_VFS_Characters () {
         -style "iconOnly" 
         -marginWidth 0
         -marginHeight 1
-        -command "import maya.cmds as cmds\ncmds.loadPlugin('xgenToolkit', quiet=True)\nfrom characters import xgen_haircard_tool\nxgen_haircard_tool.show()" 
+        -command "import maya.cmds as cmds\ncmds.loadPlugin('xgenToolkit', quiet=True)\nfrom characters import xgen_haircards_tool\nxgen_haircards_tool.show()" 
         -sourceType "python" 
         -commandRepeatable 1
         -flat 1

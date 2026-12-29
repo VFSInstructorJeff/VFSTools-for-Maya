@@ -407,7 +407,7 @@ def _open_template_folder(folder_path):
             raise OSError("Could not open the template folder.")
     except OSError as error:
         cmds.warning(
-            "[X-Gen Haircard Tool] Open template folder failed: {}".format(error)
+            "[X-Gen HairCards Tools] Open template folder failed: {}".format(error)
         )
         show_message("Open Folder Error", str(error), icon="critical")
 
