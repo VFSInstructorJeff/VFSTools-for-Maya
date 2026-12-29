@@ -2455,7 +2455,7 @@ def build_ui():
     cmds.rowLayout(
         numberOfColumns=5,
         adjustableColumn=3,
-        columnWidth5=(ROW_NUMBER_WIDTH, 30, 44, 16, 48),
+        columnWidth5=(ROW_NUMBER_WIDTH, 30, 64, 18, 64),
         columnAttach5=("both", "both", "both", "both", "both"),
         height=FIELD_ROW_HEIGHT,
         backgroundColor=APPLY_ROW_COLOR,
