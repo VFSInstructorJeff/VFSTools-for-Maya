@@ -1,4 +1,4 @@
-"""The dockable X-Gen Template Tool panel: building it and the callbacks behind its buttons."""
+"""The dockable X-Gen Haircard Tool panel: building it and the callbacks behind its buttons."""
 
 import ast
 import json
@@ -26,6 +26,9 @@ from characters.xgen_template.constants import (
     OPACITY_OUTPUT_FILENAME,
     BUTTON_CLEAN_START,
     BUTTON_CREATE_SF6_MOD_FILES,
+    BUTTON_GS_CURVETOOLS,
+    BUTTON_GS_CURVETOOLS_FOLDER,
+    BUTTON_GS_CURVETOOLS_LOCATION,
     BUTTON_INSTALL_PLUGINS,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
@@ -54,6 +57,7 @@ from characters.xgen_template.constants import (
     FOOTER_TOOLTIPS_TOGGLE,
     FOOTER_VERSION,
     GEO_GROUP_NAME,
+    GS_CURVETOOLS_PLACEHOLDER,
     LEGACY_WINDOW_NAME,
     MENU_FROM_PREFIX,
     MENU_GENERATION_GROUP,
@@ -70,6 +74,7 @@ from characters.xgen_template.constants import (
     NORMAL_BAKE_TARGET_GROUP_NAME,
     OPTION_VAR_RENDER_ESTIMATE_HISTORY,
     OPTION_VAR_ARNOLD_RENDER_ESTIMATE_HISTORY,
+    OPTION_VAR_GS_CURVETOOLS_MOD_PATH,
     OPTION_VAR_RENDER_FOLDER,
     OPTION_VAR_SAVE_TEMPLATE_DISPLAY,
     OPTION_VAR_SAVE_TEMPLATE_PATH,
@@ -366,7 +371,7 @@ def _save_template_from_window(*_):
             action = "Overwrote" if overwriting else "Saved"
             show_completion_message("{} Template: {}.".format(action, saved_display))
     except Exception as error:
-        cmds.warning("[X-Gen Template Tool] Save Template failed: {}".format(error))
+        cmds.warning("[X-Gen Haircard Tool] Save Template failed: {}".format(error))
         show_message("Save Template Error", str(error), icon="critical")
 
 
@@ -432,7 +437,7 @@ def _save_all_templates_from_window(*_):
             "Saved {} {} from {}.".format(saved_count, noun, palette)
         )
     except Exception as error:
-        cmds.warning("[X-Gen Template Tool] Save All Templates failed: {}".format(error))
+        cmds.warning("[X-Gen Haircard Tool] Save All Templates failed: {}".format(error))
         show_message("Save All Templates Error", str(error), icon="critical")
 
 
@@ -1232,14 +1237,14 @@ def _read_render_estimate_history(
     except ValueError as error:
         cmds.warning(
             (
-                "[X-Gen Template Tool] Ignoring invalid render estimate history: "
+                "[X-Gen Haircard Tool] Ignoring invalid render estimate history: "
                 "{}"
             ).format(error)
         )
         return []
     if not isinstance(history, list):
         cmds.warning(
-            "[X-Gen Template Tool] Render estimate history is not a list; "
+            "[X-Gen Haircard Tool] Render estimate history is not a list; "
             "using the first-run estimate."
         )
         return []
@@ -1260,7 +1265,7 @@ def _record_render_estimate(
         )
     except RuntimeError as error:
         cmds.warning(
-            "[X-Gen Template Tool] Could not save render estimate history: {}"
+            "[X-Gen Haircard Tool] Could not save render estimate history: {}"
             .format(error)
         )
 
@@ -1327,7 +1332,7 @@ def _show_rendered_textures(rendered_textures):
                         write_exr_preview(output_path, preview_path)
                         entry.append(preview_path)
                     except (OSError, RuntimeError) as error:
-                        cmds.warning("[X-Gen Template Tool] {}".format(error))
+                        cmds.warning("[X-Gen Haircard Tool] {}".format(error))
                 elif lower_path.endswith(".tga"):
                     preview_path = os.path.join(
                         preview_folder, "{}.png".format(len(entries))
@@ -1336,12 +1341,12 @@ def _show_rendered_textures(rendered_textures):
                         _write_tga_preview(output_path, preview_path)
                         entry.append(preview_path)
                     except (OSError, RuntimeError) as error:
-                        cmds.warning("[X-Gen Template Tool] {}".format(error))
+                        cmds.warning("[X-Gen Haircard Tool] {}".format(error))
                 entries.append(entry)
             show_texture_viewer(entries)
     except Exception as error:
         cmds.warning(
-            "[X-Gen Template Tool] Could not open the texture viewer: {}".format(
+            "[X-Gen Haircard Tool] Could not open the texture viewer: {}".format(
                 error
             )
         )
@@ -1545,7 +1550,7 @@ def _render_textures_from_window(*_):
         except RuntimeError as estimate_error:
             cmds.warning(
                 (
-                    "[X-Gen Template Tool] Could not inspect source geometry "
+                    "[X-Gen Haircard Tool] Could not inspect source geometry "
                     "for the time estimate; using the low-confidence baseline: "
                     "{}"
                 ).format(estimate_error)
@@ -1906,7 +1911,7 @@ def _render_textures_from_window(*_):
             )
         except OSError as monitor_error:
             cmds.warning(
-                "[X-Gen Template Tool] Could not update the render monitor: "
+                "[X-Gen Haircard Tool] Could not update the render monitor: "
                 "{}".format(monitor_error)
             )
         show_completion_message(
@@ -1933,7 +1938,7 @@ def _render_textures_from_window(*_):
                 )
             except OSError as monitor_error:
                 cmds.warning(
-                    "[X-Gen Template Tool] Could not update the render monitor: "
+                    "[X-Gen Haircard Tool] Could not update the render monitor: "
                     "{}".format(monitor_error)
                 )
         if canceled_by_user:
@@ -1956,7 +1961,7 @@ def _render_textures_from_window(*_):
             message += "\n\nThe opacity-map EXR remains in the render folder."
         if hair_display_created:
             message += "\n\nThe GSCT_HairDisplay.tga remains in sourceimages."
-        cmds.warning("[X-Gen Template Tool] Render Textures failed: {}".format(error))
+        cmds.warning("[X-Gen Haircard Tool] Render Textures failed: {}".format(error))
         show_message("Render Textures Error", message, icon="critical")
 
 
@@ -1994,7 +1999,7 @@ def _open_template_folder_from_window(*_):
             raise OSError("Could not open the template folder.")
     except OSError as error:
         cmds.warning(
-            "[X-Gen Template Tool] Open template folder failed: {}".format(error)
+            "[X-Gen Haircard Tool] Open template folder failed: {}".format(error)
         )
         show_message("Open Folder Error", str(error), icon="critical")
 
@@ -2027,7 +2032,7 @@ def _choose_render_folder(*_):
         _refresh_render_folder_display()
     except Exception as error:
         cmds.warning(
-            "[X-Gen Template Tool] Select render folder failed: {}".format(error)
+            "[X-Gen Haircard Tool] Select render folder failed: {}".format(error)
         )
         show_message("Render Folder Error", str(error), icon="critical")
 
@@ -2046,12 +2051,12 @@ def _refresh_scene_ui(*_):
 
 def workspace_ui_script():
     return (
-        "from characters import xgen_template_tool; " "xgen_template_tool._build_ui()"
+        "from characters import xgen_haircard_tool; " "xgen_haircard_tool._build_ui()"
     )
 
 
 def show():
-    """Open or restore the dockable X-Gen Template Tool panel."""
+    """Open or restore the dockable X-Gen Haircard Tool panel."""
     if cmds.window(LEGACY_WINDOW_NAME, exists=True):
         cmds.deleteUI(LEGACY_WINDOW_NAME)
 
@@ -2513,7 +2518,7 @@ def build_ui():
     _action_button(
         BUTTON_INSTALL_PLUGINS,
         "INSTALL PLUGINS",
-        (0.55, 0.36, 0.70),
+        (0.28, 0.19, 0.35),
         _tooltip(
             235,
             "<b><i>Installs</i></b> the Python packages the<br>"
@@ -2522,8 +2527,15 @@ def build_ui():
             "Progress shows in a PowerShell window.",
         ),
         _install_plugins_from_window,
-        pressed_color=(76, 42, 104),
-        hover_color=(166, 104, 214),
+        pressed_color=(52, 34, 68),
+        hover_color=(104, 72, 130),
+    )
+    style_action_button(
+        BUTTON_INSTALL_PLUGINS,
+        pressed_color=(52, 34, 68),
+        hover_color=(104, 72, 130),
+        text_color="rgb(185, 185, 185)",
+        pressed_text_color="white",
     )
     _begin_step_row(
         STEP_6,
@@ -2655,7 +2667,9 @@ def build_ui():
         width=22,
         height=FIELD_HEIGHT,
         backgroundColor=(0.31, 0.19, 0.40),
-        command=_choose_render_folder,
+        command=lambda *_: _open_path_in_explorer(
+            read_option_var_string(OPTION_VAR_RENDER_FOLDER)
+        ),
     )
     cmds.iconTextButton(
         BUTTON_RENDER_LOCATION,
@@ -2699,6 +2713,60 @@ def build_ui():
         hover_color=(197, 76, 255),
     )
 
+    # GS Curve Tools loader & launcher section
+    cmds.separator(height=4, style="none")
+    cmds.separator(style="single", height=5)
+    cmds.separator(height=3, style="none")
+    cmds.rowLayout(
+        numberOfColumns=2,
+        adjustableColumn=2,
+        columnWidth2=(22, WINDOW_CONTENT_WIDTH - 22),
+        columnAttach2=("both", "both"),
+        height=FIELD_ROW_HEIGHT,
+        backgroundColor=(0.25, 0.25, 0.25),
+    )
+    cmds.iconTextButton(
+        BUTTON_GS_CURVETOOLS_FOLDER,
+        style="iconOnly",
+        image="folder-closed.png",
+        width=22,
+        height=FIELD_HEIGHT,
+        backgroundColor=(0.25, 0.25, 0.25),
+        annotation=_tooltip(
+            235,
+            "<b><i>Opens</i></b> the selected <b><i>GS Curve Tools .mod</i></b><br>"
+            "folder in Windows Explorer, or prompts to pick it.",
+        ),
+        command=_on_gs_curvetools_folder_clicked,
+    )
+    cmds.iconTextButton(
+        BUTTON_GS_CURVETOOLS_LOCATION,
+        style="textOnly",
+        label=GS_CURVETOOLS_PLACEHOLDER,
+        height=FIELD_HEIGHT,
+        align="left",
+        backgroundColor=FIELD_COLOR,
+        annotation=read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH) or "",
+        command=_choose_gs_curvetools_mod,
+    )
+    cmds.setParent("..")
+
+    cmds.separator(height=3, style="none")
+    _action_button(
+        BUTTON_GS_CURVETOOLS,
+        "GS CURVE TOOLS",
+        (0.32, 0.32, 0.32),
+        _tooltip(
+            235,
+            "<b><i>Launches</i></b> the <b><i>GS Curve Tools</i></b> UI.<br>"
+            "Select a valid <b><i>.mod</i></b> file above to enable.",
+        ),
+        _launch_gs_curvetools,
+        pressed_color=(50, 50, 50),
+        hover_color=(110, 110, 110),
+    )
+    _refresh_gs_curvetools_ui()
+
     # SF6 Mod Files workflow: 4 persistent path selectors + CREATE SF6 MOD FILES button
     cmds.separator(height=4, style="none")
     cmds.separator(style="single", height=5)
@@ -2720,7 +2788,7 @@ def build_ui():
     _action_button(
         BUTTON_CREATE_SF6_MOD_FILES,
         "CREATE SF6 MOD FILES",
-        (0.69, 0.42, 0.88),
+        (0.42, 0.84, 0.88),
         _tooltip(
             270,
             "Opens the <b><i>SF6 Mod Files</i></b> options popup.<br>"
@@ -2732,8 +2800,8 @@ def build_ui():
             "into the Fluffy Mod Manager folder.",
         ),
         _create_sf6_mod_files_from_window,
-        pressed_color=(76, 42, 104),
-        hover_color=(197, 76, 255),
+        pressed_color=(36, 76, 80),
+        hover_color=(78, 228, 240),
     )
 
     # Footer
@@ -2772,7 +2840,7 @@ def build_ui():
     )
     cmds.text(
         FOOTER_VERSION,
-        label="V1.02",
+        label="v1.03",
         align="right",
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,
@@ -2905,13 +2973,165 @@ def _record_path_history(option_var_name, path, max_entries=8):
     write_option_var_string(option_var_name, json.dumps(history[:max_entries]))
 
 
+def _open_path_in_explorer(target_path):
+    """Open the given folder (or parent folder of a file) directly in Windows Explorer."""
+    if not target_path:
+        show_completion_message("No path selected yet.")
+        return
+    folder_path = (
+        os.path.dirname(target_path)
+        if os.path.isfile(target_path)
+        else target_path
+    )
+    if not os.path.isdir(folder_path):
+        show_message(
+            "Open Folder Error",
+            "Folder does not exist:\n{}".format(folder_path),
+            icon="warning",
+        )
+        return
+    try:
+        qt = load_qt()
+        opened = qt.QtGui.QDesktopServices.openUrl(
+            qt.QtCore.QUrl.fromLocalFile(folder_path)
+        )
+        if not opened:
+            raise OSError("Could not open folder in Explorer.")
+    except OSError as error:
+        cmds.warning("[X-Gen Haircard Tool] Open folder failed: {}".format(error))
+        show_message("Open Folder Error", str(error), icon="critical")
+
+
+def _refresh_gs_curvetools_ui():
+    mod_path = read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH)
+    has_valid_mod = bool(mod_path and os.path.isfile(mod_path))
+    if has_valid_mod:
+        parent_folder = os.path.basename(os.path.dirname(mod_path))
+        display_text = "../{}".format(parent_folder) if parent_folder else os.path.basename(mod_path)
+    else:
+        display_text = GS_CURVETOOLS_PLACEHOLDER
+    if cmds.iconTextButton(BUTTON_GS_CURVETOOLS_LOCATION, exists=True):
+        cmds.iconTextButton(
+            BUTTON_GS_CURVETOOLS_LOCATION,
+            edit=True,
+            label=display_text,
+            annotation=mod_path or "",
+        )
+    style_path_selector_controls(
+        BUTTON_GS_CURVETOOLS_FOLDER,
+        BUTTON_GS_CURVETOOLS_LOCATION,
+        has_valid_mod,
+        border_color="rgb(64, 64, 64)",
+        hover_color="rgb(96, 96, 96)",
+        pressed_color="rgb(42, 42, 42)",
+    )
+    if cmds.button(BUTTON_GS_CURVETOOLS, exists=True):
+        cmds.button(BUTTON_GS_CURVETOOLS, edit=True, enable=has_valid_mod)
+    if has_valid_mod:
+        _load_gs_curvetools_module(mod_path)
+
+
+def _load_gs_curvetools_module(mod_path):
+    """Register the .mod file's directory in MAYA_MODULE_PATH and load modules."""
+    mod_dir = os.path.dirname(os.path.normpath(mod_path))
+    existing = os.environ.get("MAYA_MODULE_PATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    norm_parts = [os.path.normcase(os.path.normpath(p)) for p in parts]
+    if os.path.normcase(mod_dir) not in norm_parts:
+        parts.append(mod_dir)
+        os.environ["MAYA_MODULE_PATH"] = os.pathsep.join(parts)
+    try:
+        cmds.loadModule(allModules=True)
+    except Exception:
+        pass
+    import sys
+
+    for candidate in (
+        mod_dir,
+        os.path.join(mod_dir, "scripts"),
+        os.path.join(mod_dir, "gs_curvetools"),
+    ):
+        if os.path.isdir(candidate) and candidate not in sys.path:
+            sys.path.insert(0, candidate)
+
+
+def _on_gs_curvetools_folder_clicked(*_):
+    mod_path = read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH)
+    if mod_path and os.path.isfile(mod_path):
+        _open_path_in_explorer(mod_path)
+    else:
+        _choose_gs_curvetools_mod()
+
+
+def _choose_gs_curvetools_mod(*_):
+    try:
+        current = read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH)
+        start_dir = (
+            os.path.dirname(current)
+            if current and os.path.isfile(current)
+            else project_root()
+        )
+        selected = cmds.fileDialog2(
+            fileMode=1,
+            dialogStyle=2,
+            caption="Select GS Curve Tools .mod File",
+            okCaption="Select",
+            startingDirectory=start_dir,
+            fileFilter="Maya Module (*.mod)",
+        )
+        if not selected:
+            return
+        chosen = os.path.normpath(selected[0])
+        write_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH, chosen)
+        _refresh_gs_curvetools_ui()
+        show_completion_message(
+            "Loaded GS Curve Tools module: {}".format(os.path.basename(chosen))
+        )
+    except Exception as error:
+        cmds.warning(
+            "[X-Gen Haircard Tool] Could not load GS Curve Tools .mod: {}".format(error)
+        )
+        show_message("GS Curve Tools Error", str(error), icon="critical")
+
+
+def _launch_gs_curvetools(*_):
+    try:
+        mod_path = read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH)
+        if not mod_path or not os.path.isfile(mod_path):
+            raise RuntimeError("Please select a valid GS Curve Tools .mod file first.")
+        _load_gs_curvetools_module(mod_path)
+        for stmt in (
+            "import gs_curvetools.main as gs_ct; gs_ct.show()",
+            "import gs_curvetools; gs_curvetools.main.main()",
+            "import gs_curvetools.core as gs_core; gs_core.show()",
+        ):
+            try:
+                exec(stmt, {})
+                return
+            except Exception:
+                continue
+        import maya.mel as mel
+
+        mel.eval("gs_curvetools")
+    except Exception as error:
+        cmds.warning(
+            "[X-Gen Haircard Tool] Could not launch GS Curve Tools: {}".format(error)
+        )
+        show_message("GS Curve Tools Error", str(error), icon="critical")
+
+
 def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
     current_path = read_option_var_string(path_var)
     if current_path:
-        display_text = (
-            os.path.basename(current_path)
+        parent_folder = (
+            os.path.basename(os.path.dirname(current_path))
             if current_path.lower().endswith(".sbs")
-            else condensed_folder_path(current_path, last_folder_only=True)
+            else os.path.basename(os.path.normpath(current_path))
+        )
+        display_text = (
+            "../{}".format(parent_folder)
+            if parent_folder
+            else os.path.basename(current_path)
         )
     else:
         display_text = placeholder
@@ -2921,7 +3141,14 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         label=display_text,
         annotation=current_path or "",
     )
-    style_path_selector_controls(icon_ctrl, loc_ctrl, bool(current_path))
+    style_path_selector_controls(
+        icon_ctrl,
+        loc_ctrl,
+        bool(current_path),
+        border_color="rgb(48, 99, 102)",
+        hover_color="rgb(72, 138, 142)",
+        pressed_color="rgb(30, 66, 68)",
+    )
 
 
 def _choose_sf6_path(icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption):
@@ -2953,7 +3180,7 @@ def _choose_sf6_path(icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_fi
         _record_path_history(hist_var, chosen)
         _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
     except Exception as error:
-        cmds.warning("[X-Gen Template Tool] Path selection failed: {}".format(error))
+        cmds.warning("[X-Gen Haircard Tool] Path selection failed: {}".format(error))
         show_message("Path Selection Error", str(error), icon="critical")
 
 
@@ -3012,10 +3239,10 @@ def _build_sf6_path_row(
         ),
         columnAttach3=("both", "both", "both"),
         height=FIELD_ROW_HEIGHT,
-        backgroundColor=(0.31, 0.19, 0.40),
+        backgroundColor=(0.19, 0.39, 0.40),
     )
-    _step_number(step_ctrl, number, number_color=(0.69, 0.42, 0.88))
-    cmds.text(step_ctrl, edit=True, annotation=help_html)
+    _step_number(step_ctrl, number, number_color=(0.42, 0.84, 0.88))
+    cmds.text(step_ctrl, edit=True, font="boldLabelFont", annotation=help_html)
     browse_cb = lambda *_args: _choose_sf6_path(
         icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption
     )
@@ -3025,8 +3252,10 @@ def _build_sf6_path_row(
         image="folder-closed.png",
         width=22,
         height=FIELD_HEIGHT,
-        backgroundColor=(0.31, 0.19, 0.40),
-        command=browse_cb,
+        backgroundColor=(0.19, 0.39, 0.40),
+        command=lambda *_args: _open_path_in_explorer(
+            read_option_var_string(path_var)
+        ),
     )
     cmds.iconTextButton(
         loc_ctrl,
@@ -3206,7 +3435,7 @@ def _create_sf6_mod_files_from_window(*_):
                 monitor.finish(False, "Failed: {}".format(error))
             except OSError:
                 pass
-        cmds.warning("[X-Gen Template Tool] Create SF6 Mod Files failed: {}".format(error))
+        cmds.warning("[X-Gen Haircard Tool] Create SF6 Mod Files failed: {}".format(error))
         show_message("Create SF6 Mod Files Error", str(error), icon="critical")
 
 

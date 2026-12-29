@@ -1,4 +1,4 @@
-"""Saved preferences (Maya optionVars) for the X-Gen Template Tool."""
+"""Saved preferences (Maya optionVars) for the X-Gen Haircard Tool."""
 
 import maya.cmds as cmds
 

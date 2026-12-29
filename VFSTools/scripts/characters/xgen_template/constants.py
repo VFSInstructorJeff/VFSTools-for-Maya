@@ -1,4 +1,4 @@
-"""Names, sizes, labels and option-variable keys shared by the X-Gen Template Tool modules."""
+"""Names, sizes, labels and option-variable keys shared by the X-Gen Haircard Tool modules."""
 
 import os
 import re
@@ -6,7 +6,7 @@ import re
 WORKSPACE_CONTROL_NAME = "xGenToolsWorkspaceControl"
 SCROLL_LAYOUT_NAME = "xGenToolsScrollLayout"
 LEGACY_WINDOW_NAME = "xGenToolsWindow"
-WINDOW_TITLE = "X-Gen Template Tool"
+WINDOW_TITLE = "X-Gen Haircard Tool"
 
 # Names of the individual controls in the panel (also used to find them from Qt)
 MENU_TEMPLATE = "xGenToolsTemplatePath"
@@ -33,6 +33,10 @@ SF6_NOESIS_EXPORT_PLACEHOLDER = "Noesis export"
 BUTTON_SF6_MOD_FILES_FOLDER = "xGenToolsSf6ModFilesFolderButton"
 BUTTON_SF6_MOD_FILES_LOCATION = "xGenToolsSf6ModFilesLocationButton"
 SF6_MOD_FILES_PLACEHOLDER = "MOD files"
+BUTTON_GS_CURVETOOLS_FOLDER = "xGenToolsGsCurveToolsFolderButton"
+BUTTON_GS_CURVETOOLS_LOCATION = "xGenToolsGsCurveToolsLocationButton"
+GS_CURVETOOLS_PLACEHOLDER = "GS Curve Tools .mod"
+BUTTON_GS_CURVETOOLS = "xGenToolsGsCurveToolsButton"
 DROPDOWN_MENUS = (
     MENU_TEMPLATE,
     MENU_GENERATION_GROUP,
@@ -163,6 +167,7 @@ OPTION_VAR_SF6_NOESIS_EXPORT_PATH = "xGenTools_Sf6NoesisExportPath"
 OPTION_VAR_SF6_NOESIS_EXPORT_HISTORY = "xGenTools_Sf6NoesisExportHistory"
 OPTION_VAR_SF6_MOD_FILES_PATH = "xGenTools_Sf6ModFilesPath"
 OPTION_VAR_SF6_MOD_FILES_HISTORY = "xGenTools_Sf6ModFilesHistory"
+OPTION_VAR_GS_CURVETOOLS_MOD_PATH = "xGenTools_GsCurveToolsModPath"
 
 # Dropdown labels
 NO_CHANGE_MATERIAL = "No change"

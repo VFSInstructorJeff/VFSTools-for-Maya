@@ -5,6 +5,7 @@ import maya.cmds as cmds
 from characters.xgen_template.constants import (
     BUTTON_CLEAN_START,
     BUTTON_CREATE_SF6_MOD_FILES,
+    BUTTON_GS_CURVETOOLS,
     BUTTON_INSTALL_PLUGINS,
     BUTTON_LOAD_TEMPLATE,
     BUTTON_RENDER_FOLDER,
@@ -109,7 +110,14 @@ def set_dropdown_placeholder_color(menu_name, placeholder_label):
         menu.setStyleSheet("")
 
 
-def style_path_selector_controls(icon_control, location_control, has_path):
+def style_path_selector_controls(
+    icon_control,
+    location_control,
+    has_path,
+    border_color="rgb(48, 99, 102)",
+    hover_color="rgb(72, 138, 142)",
+    pressed_color="rgb(30, 66, 68)",
+):
     icon_button = find_widget(icon_control)
     location_button = find_widget(location_control)
     if icon_button is None or location_button is None:
@@ -124,7 +132,7 @@ def style_path_selector_controls(icon_control, location_control, has_path):
     normal_background = "rgb({}, {}, {})".format(*field_rgb)
     location_button.setStyleSheet(
         "QToolButton, QPushButton {{ "
-        "background-color: {}; color: {}; "
+        "background-color: {}; color: {}; text-align: left; "
         "border: 1px solid rgb(88, 88, 88); font-weight: bold; "
         "padding: 1px 4px; }}"
         "QToolButton:hover, QPushButton:hover {{ "
@@ -135,13 +143,15 @@ def style_path_selector_controls(icon_control, location_control, has_path):
         )
     )
     icon_button.setStyleSheet(
-        "QToolButton, QPushButton { "
-        "background-color: rgb(79, 48, 102); "
-        "border: 1px solid rgb(79, 48, 102); padding: 0px; }"
-        "QToolButton:hover, QPushButton:hover { "
-        "background-color: rgb(118, 72, 152); }"
-        "QToolButton:pressed, QPushButton:pressed { "
-        "background-color: rgb(57, 21, 66); }"
+        "QToolButton, QPushButton {{ "
+        "background-color: {}; "
+        "border: 1px solid {}; padding: 0px; }}"
+        "QToolButton:hover, QPushButton:hover {{ "
+        "background-color: {}; }}"
+        "QToolButton:pressed, QPushButton:pressed {{ "
+        "background-color: {}; }}".format(
+            border_color, border_color, hover_color, pressed_color
+        )
     )
 
 
@@ -344,6 +354,15 @@ def install_step_hover_effects():
             STEP_7,
             STEP_8,
             STEP_9,
+        ):
+            hover_filter = StepHoverFilter(
+                widget,
+                str(number),
+                hover_bg="rgb(75, 39, 84)",
+                hover_border="rgb(57, 21, 66)",
+                parent=widget,
+            )
+        elif control_name in (
             STEP_SF6_SBS,
             STEP_SF6_NOESIS_INSTALL,
             STEP_SF6_NOESIS_EXPORT,
@@ -352,8 +371,8 @@ def install_step_hover_effects():
             hover_filter = StepHoverFilter(
                 widget,
                 str(number),
-                hover_bg="rgb(75, 39, 84)",
-                hover_border="rgb(57, 21, 66)",
+                hover_bg="rgb(48, 99, 102)",
+                hover_border="rgb(30, 66, 68)",
                 parent=widget,
             )
         else:
@@ -479,6 +498,7 @@ def install_fast_tooltips():
         BUTTON_CLEAN_START,
         BUTTON_INSTALL_PLUGINS,
         BUTTON_RENDER_TEXTURES,
+        BUTTON_GS_CURVETOOLS,
         BUTTON_CREATE_SF6_MOD_FILES,
     ):
         control_help.append(
