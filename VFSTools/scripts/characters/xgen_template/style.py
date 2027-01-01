@@ -76,6 +76,10 @@ def set_dropdown_placeholder_color(menu_name, placeholder_label):
 
     items = cmds.optionMenu(menu_name, query=True, itemListLong=True) or []
     value = cmds.optionMenu(menu_name, query=True, value=True) if items else ""
+    is_prefix_menu = menu_name in (MENU_FROM_PREFIX, MENU_TO_PREFIX)
+    placeholder_text_color = (
+        (255, 255, 255) if is_prefix_menu else _PLACEHOLDER_TEXT_COLOR
+    )
     qt = load_qt()
     QtCore, QtGui, QtWidgets = qt.QtCore, qt.QtGui, qt.QtWidgets
 
@@ -87,7 +91,7 @@ def set_dropdown_placeholder_color(menu_name, placeholder_label):
     for index in range(menu.count()):
         item_text = menu.itemText(index)
         if item_text == placeholder_label:
-            item_color = QtGui.QColor(*_PLACEHOLDER_TEXT_COLOR)
+            item_color = QtGui.QColor(*placeholder_text_color)
         elif menu_name == MENU_TEMPLATE:
             item_color = QtGui.QColor(255, 255, 255)
         else:
@@ -99,11 +103,17 @@ def set_dropdown_placeholder_color(menu_name, placeholder_label):
         )
 
     if value == placeholder_label:
-        placeholder_color = "rgb({}, {}, {})".format(*_PLACEHOLDER_TEXT_COLOR)
+        placeholder_color = "rgb({}, {}, {})".format(*placeholder_text_color)
+        background_rgb = (
+            tuple(int(round(component * 255)) for component in FIELD_COLOR)
+            if is_prefix_menu
+            else (66, 66, 66)
+        )
+        background_color = "rgb({}, {}, {})".format(*background_rgb)
         menu.setStyleSheet(
-            "QComboBox {{ background-color: rgb(66, 66, 66); color: {}; }} "
+            "QComboBox {{ background-color: {}; color: {}; }} "
             "QComboBox:disabled {{ color: {}; }}".format(
-                placeholder_color, placeholder_color
+                background_color, placeholder_color, placeholder_color
             )
         )
     else:
