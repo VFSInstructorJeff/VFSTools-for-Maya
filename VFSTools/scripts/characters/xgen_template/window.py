@@ -3081,9 +3081,10 @@ def _refresh_gs_curvetools_ui():
         BUTTON_GS_CURVETOOLS_LOCATION,
         has_valid_mod,
         border_color="rgb(64, 64, 64)",
-        hover_color="rgb(96, 96, 96)",
+        hover_color="rgb(66, 66, 66)",
         pressed_color="rgb(42, 42, 42)",
         text_align="center",
+        native_hover_color=(66.0 / 255.0,) * 3,
     )
     if cmds.button(BUTTON_GS_CURVETOOLS, exists=True):
         cmds.button(BUTTON_GS_CURVETOOLS, edit=True, enable=True)
