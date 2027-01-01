@@ -2834,7 +2834,7 @@ def build_ui():
         ),
         _create_sf6_mod_files_from_window,
         pressed_color=(31, 62, 65),
-        hover_color=(78, 228, 240),
+        hover_color=(156, 255, 252),
         text_align="center",
     )
 
