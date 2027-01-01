@@ -3,6 +3,7 @@
 import ast
 import json
 import os
+import subprocess
 import re
 import tempfile
 import time
@@ -2163,6 +2164,7 @@ def _action_button(
     hover_color,
     text_color="rgb(0, 0, 0)",
     hover_text_color=None,
+    text_align="center",
 ):
     cmds.button(
         name,
@@ -2179,6 +2181,7 @@ def _action_button(
         text_color=text_color,
         hover_text_color=hover_text_color,
         pressed_text_color="white",
+        text_align=text_align,
     )
 
 
@@ -2790,8 +2793,9 @@ def build_ui():
             "Select a valid <b><i>.mod</i></b> file above to enable.",
         ),
         _launch_gs_curvetools,
-        pressed_color=(120, 120, 120),
+        pressed_color=(99, 99, 99),
         hover_color=(255, 255, 255),
+        text_align="center",
     )
     _refresh_gs_curvetools_ui()
 
@@ -2828,8 +2832,9 @@ def build_ui():
             "into the Fluffy Mod Manager folder.",
         ),
         _create_sf6_mod_files_from_window,
-        pressed_color=(36, 76, 80),
+        pressed_color=(91, 182, 190),
         hover_color=(78, 228, 240),
+        text_align="center",
     )
 
     # Footer
@@ -2868,7 +2873,7 @@ def build_ui():
     )
     cmds.text(
         FOOTER_VERSION,
-        label="v1.03",
+        label="v1.04",
         align="right",
         height=FOOTER_TEXT_HEIGHT,
         backgroundColor=CLEAN_START_BODY_BACKGROUND,
@@ -3031,6 +3036,29 @@ def _open_path_in_explorer(target_path):
         show_message("Open Folder Error", str(error), icon="critical")
 
 
+def _open_sf6_folder_in_explorer(target_path):
+    """Open a selected SF6 path, or This PC when no path has been selected."""
+    if target_path:
+        folder_path = (
+            os.path.dirname(target_path)
+            if os.path.isfile(target_path)
+            else target_path
+        )
+        if os.path.isdir(folder_path):
+            _open_path_in_explorer(target_path)
+            return
+    try:
+        subprocess.Popen(
+            ["explorer.exe", "shell:MyComputerFolder"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError as error:
+        cmds.warning(
+            "[X-Gen HairCards Tools] Could not open This PC: {}".format(error)
+        )
+        show_message("Open Folder Error", str(error), icon="critical")
+
+
 def _refresh_gs_curvetools_ui():
     mod_path = read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH)
     has_valid_mod = bool(mod_path and os.path.isfile(mod_path))
@@ -3044,6 +3072,7 @@ def _refresh_gs_curvetools_ui():
             BUTTON_GS_CURVETOOLS_LOCATION,
             edit=True,
             label=display_text,
+            align="center",
             annotation=mod_path or "",
         )
     style_path_selector_controls(
@@ -3053,9 +3082,10 @@ def _refresh_gs_curvetools_ui():
         border_color="rgb(64, 64, 64)",
         hover_color="rgb(96, 96, 96)",
         pressed_color="rgb(42, 42, 42)",
+        text_align="center",
     )
     if cmds.button(BUTTON_GS_CURVETOOLS, exists=True):
-        cmds.button(BUTTON_GS_CURVETOOLS, edit=True, enable=has_valid_mod)
+        cmds.button(BUTTON_GS_CURVETOOLS, edit=True, enable=True)
     if has_valid_mod:
         _load_gs_curvetools_module(mod_path)
 
@@ -3128,7 +3158,12 @@ def _launch_gs_curvetools(*_):
     try:
         mod_path = read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH)
         if not mod_path or not os.path.isfile(mod_path):
-            raise RuntimeError("Please select a valid GS Curve Tools .mod file first.")
+            show_message(
+                "GS Curve Tools",
+                "Please select the GS Curve Tools .mod file first.",
+                icon="warning",
+            )
+            return
         _load_gs_curvetools_module(mod_path)
         import gs_curvetools.main as gs_main
 
@@ -3166,6 +3201,7 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         loc_ctrl,
         edit=True,
         label=display_text,
+        align="left",
         annotation=current_path or "",
     )
     style_path_selector_controls(
@@ -3173,8 +3209,9 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         loc_ctrl,
         bool(current_path),
         border_color="rgb(48, 99, 102)",
-        hover_color="rgb(72, 138, 142)",
-        pressed_color="rgb(30, 66, 68)",
+        hover_color="rgb(48, 102, 101)",
+        pressed_color="rgb(39, 74, 84)",
+        text_align="center",
     )
 
 
@@ -3280,7 +3317,7 @@ def _build_sf6_path_row(
         width=22,
         height=FIELD_HEIGHT,
         backgroundColor=(0.19, 0.39, 0.40),
-        command=lambda *_args: _open_path_in_explorer(
+        command=lambda *_args: _open_sf6_folder_in_explorer(
             read_option_var_string(path_var)
         ),
     )

@@ -117,6 +117,7 @@ def style_path_selector_controls(
     border_color="rgb(48, 99, 102)",
     hover_color="rgb(72, 138, 142)",
     pressed_color="rgb(30, 66, 68)",
+    text_align="left",
 ):
     icon_button = find_widget(icon_control)
     location_button = find_widget(location_control)
@@ -130,18 +131,78 @@ def style_path_selector_controls(
     )
     field_rgb = tuple(int(round(component * 255)) for component in FIELD_COLOR)
     normal_background = "rgb({}, {}, {})".format(*field_rgb)
+    qt = load_qt()
+    QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
+    path_label = location_button.findChild(
+        QtWidgets.QLabel,
+        "xGenToolsPathDisplayLabel",
+    )
+    native_label = cmds.iconTextButton(
+        location_control,
+        query=True,
+        label=True,
+    )
+    if not native_label and path_label is not None:
+        native_label = path_label.text()
     location_button.setStyleSheet(
         "QToolButton, QPushButton {{ "
-        "background-color: {}; color: {}; text-align: left; "
+        "background-color: {}; color: {}; text-align: {}; "
         "border: 1px solid rgb(88, 88, 88); font-weight: bold; "
         "padding: 1px 4px; }}"
         "QToolButton:hover, QPushButton:hover {{ "
-        "background-color: rgb(66, 66, 66); }}"
+        "background-color: rgb(66, 66, 66); "
+        "border: 1px solid rgb(130, 130, 130); }}"
         "QToolButton:pressed, QPushButton:pressed {{ "
         "background-color: rgb(42, 42, 42); }}".format(
-            normal_background, text_color
+            normal_background, text_color, text_align
         )
     )
+    if text_align == "center":
+        if path_label is not None:
+            path_label.hide()
+        cmds.iconTextButton(
+            location_control,
+            edit=True,
+            label=native_label,
+            align="center",
+        )
+    else:
+        align_left = getattr(QtCore.Qt, "AlignLeft", None)
+        align_vcenter = getattr(QtCore.Qt, "AlignVCenter", None)
+        if align_left is None:
+            align_left = QtCore.Qt.AlignmentFlag.AlignLeft
+        if align_vcenter is None:
+            align_vcenter = QtCore.Qt.AlignmentFlag.AlignVCenter
+        transparent_for_mouse = getattr(
+            QtCore.Qt,
+            "WA_TransparentForMouseEvents",
+            None,
+        )
+        if transparent_for_mouse is None:
+            transparent_for_mouse = (
+                QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
+            )
+
+        if path_label is None:
+            path_label = QtWidgets.QLabel(location_button)
+            path_label.setObjectName("xGenToolsPathDisplayLabel")
+            path_label.setAttribute(transparent_for_mouse, True)
+            path_label.setFont(location_button.font())
+            path_label.show()
+
+        path_label.setText(native_label)
+        path_label.setAlignment(align_left | align_vcenter)
+        path_label.setStyleSheet(
+            "QLabel#xGenToolsPathDisplayLabel {{ "
+            "background: transparent; color: {}; border: none; "
+            "font-weight: bold; padding: 0px; }}".format(text_color)
+        )
+        path_label.setGeometry(
+            location_button.contentsRect().adjusted(4, 0, -4, 0)
+        )
+        path_label.raise_()
+        cmds.iconTextButton(location_control, edit=True, label="")
+
     icon_button.setStyleSheet(
         "QToolButton, QPushButton {{ "
         "background-color: {}; "
@@ -238,6 +299,7 @@ def _create_action_button_filter(
     weight,
     normal_style,
     hover_text_color=None,
+    text_align="center",
 ):
     """Event filter that applies explicit colors during mouse and keyboard press / release."""
     QtCore = load_qt().QtCore
@@ -246,6 +308,7 @@ def _create_action_button_filter(
         return (
             "QPushButton {{ background-color: rgb({}, {}, {}); "
             "border: 1px solid rgb({}, {}, {}); color: {}; "
+            "text-align: {}; padding-left: {}; padding-right: {}; "
             "font-weight: {}; }}".format(
                 color[0],
                 color[1],
@@ -254,6 +317,9 @@ def _create_action_button_filter(
                 max(0, color[1] - 18),
                 max(0, color[2] - 18),
                 text,
+                text_align,
+                10 if text_align == "left" else 0,
+                10 if text_align == "left" else 0,
                 weight,
             )
         )
@@ -294,13 +360,17 @@ def style_action_button(
     pressed_text_color="white",
     font_weight="bold",
     hover_text_color=None,
+    text_align="center",
 ):
     button = find_widget(control_name)
     if button is None:
         return
-    normal_style = "QPushButton { color: %s; font-weight: %s; }" % (
+    normal_style = "QPushButton { color: %s; font-weight: %s; text-align: %s; padding-left: %spx; padding-right: %spx; }" % (
         text_color,
         font_weight,
+        text_align,
+        10 if text_align == "left" else 0,
+        10 if text_align == "left" else 0,
     )
     button.setStyleSheet(normal_style)
     effect = _create_action_button_filter(
@@ -312,6 +382,7 @@ def style_action_button(
         font_weight,
         normal_style,
         hover_text_color=hover_text_color,
+        text_align=text_align,
     )
     button.installEventFilter(effect)
     _ACTION_BUTTON_FILTERS.append(effect)
@@ -380,8 +451,8 @@ def install_step_hover_effects():
             hover_filter = StepHoverFilter(
                 widget,
                 str(number),
-                hover_bg="rgb(48, 99, 102)",
-                hover_border="rgb(30, 66, 68)",
+                hover_bg="rgb(48, 102, 101)",
+                hover_border="rgb(21, 56, 66)",
                 parent=widget,
             )
         else:
