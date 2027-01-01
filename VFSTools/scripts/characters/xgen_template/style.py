@@ -451,7 +451,7 @@ def install_step_hover_effects():
             hover_filter = StepHoverFilter(
                 widget,
                 str(number),
-                hover_bg="rgb(48, 102, 101)",
+                hover_bg="rgb(30, 60, 63)",
                 hover_border="rgb(21, 56, 66)",
                 parent=widget,
             )

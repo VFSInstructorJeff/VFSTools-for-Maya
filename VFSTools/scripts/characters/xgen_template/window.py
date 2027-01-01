@@ -2718,7 +2718,6 @@ def build_ui():
     _refresh_render_folder_display()
 
     install_dropdown_hover_effects()
-    install_step_hover_effects()
     _install_render_group_hover_effects()
 
     cmds.separator(height=3, style="none")
@@ -2793,7 +2792,7 @@ def build_ui():
             "Select a valid <b><i>.mod</i></b> file above to enable.",
         ),
         _launch_gs_curvetools,
-        pressed_color=(99, 99, 99),
+        pressed_color=(45, 45, 45),
         hover_color=(255, 255, 255),
         text_align="center",
     )
@@ -2816,6 +2815,8 @@ def build_ui():
             help_html,
         )
 
+    install_step_hover_effects()
+
     cmds.separator(height=3, style="none")
     _action_button(
         BUTTON_CREATE_SF6_MOD_FILES,
@@ -2832,7 +2833,7 @@ def build_ui():
             "into the Fluffy Mod Manager folder.",
         ),
         _create_sf6_mod_files_from_window,
-        pressed_color=(91, 182, 190),
+        pressed_color=(31, 62, 65),
         hover_color=(78, 228, 240),
         text_align="center",
     )
