@@ -54,8 +54,59 @@ _DROPDOWN_HOVER_FILTERS = []
 _ACTION_BUTTON_FILTERS = []
 _STEP_HOVER_FILTERS = []
 _FAST_TOOLTIP_FILTERS = []
+_PATH_SELECTOR_HOVER_FILTERS = {}
 
 _PLACEHOLDER_TEXT_COLOR = (153, 153, 153)
+
+
+def _install_native_button_hover_filter(control_name, widget, hover_color):
+    qt = load_qt()
+    QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
+
+    existing_filter = _PATH_SELECTOR_HOVER_FILTERS.get(control_name)
+    if existing_filter is not None and existing_filter.widget is widget:
+        existing_filter.hover_color = hover_color
+        return
+
+    normal_color = cmds.iconTextButton(
+        control_name,
+        query=True,
+        backgroundColor=True,
+    )
+
+    class NativeButtonHoverFilter(QtCore.QObject):
+        def __init__(self, control_widget, parent=None):
+            super(NativeButtonHoverFilter, self).__init__(parent)
+            self.widget = control_widget
+            self.normal_color = normal_color
+            self.hover_color = hover_color
+
+        def eventFilter(self, watched, event):
+            if event.type() == QtCore.QEvent.Enter:
+                cmds.iconTextButton(
+                    control_name,
+                    edit=True,
+                    backgroundColor=self.hover_color,
+                )
+            elif (
+                event.type() == QtCore.QEvent.Leave
+                and watched is self.widget
+                and not self.widget.underMouse()
+            ):
+                cmds.iconTextButton(
+                    control_name,
+                    edit=True,
+                    backgroundColor=self.normal_color,
+                )
+            return False
+
+    hover_filter = NativeButtonHoverFilter(widget, widget)
+    hover_targets = [widget]
+    hover_targets.extend(widget.findChildren(QtWidgets.QWidget))
+    for hover_target in hover_targets:
+        hover_target.setMouseTracking(True)
+        hover_target.installEventFilter(hover_filter)
+    _PATH_SELECTOR_HOVER_FILTERS[control_name] = hover_filter
 
 
 def set_footer_text_color():
@@ -128,6 +179,7 @@ def style_path_selector_controls(
     hover_color="rgb(72, 138, 142)",
     pressed_color="rgb(30, 66, 68)",
     text_align="left",
+    native_hover_color=None,
 ):
     icon_button = find_widget(icon_control)
     location_button = find_widget(location_control)
@@ -224,6 +276,16 @@ def style_path_selector_controls(
             border_color, border_color, hover_color, pressed_color
         )
     )
+    if native_hover_color is not None:
+        for control_name, widget in (
+            (icon_control, icon_button),
+            (location_control, location_button),
+        ):
+            _install_native_button_hover_filter(
+                control_name,
+                widget,
+                native_hover_color,
+            )
 
 
 def style_render_folder_controls(has_folder_path):

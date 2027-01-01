@@ -3210,9 +3210,10 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         loc_ctrl,
         bool(current_path),
         border_color="rgb(48, 99, 102)",
-        hover_color="rgb(48, 102, 101)",
+        hover_color="rgb(66, 66, 66)",
         pressed_color="rgb(39, 74, 84)",
         text_align="center",
+        native_hover_color=(66.0 / 255.0,) * 3,
     )
 
 
