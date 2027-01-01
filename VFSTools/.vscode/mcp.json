@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "maya": {
+      "type": "stdio",
+      "command": "py",
+      "args": ["-m", "maya_mcp.server"],
+      "env": {
+        "MAYA_MCP_SCRIPT_DIRS": "F:/VFS/VFSTools-for-Maya/VFSTools/.vscode/maya-mcp-scripts"
+      }
+    }
+  }
+}

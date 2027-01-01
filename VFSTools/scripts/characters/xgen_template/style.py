@@ -55,8 +55,114 @@ _ACTION_BUTTON_FILTERS = []
 _STEP_HOVER_FILTERS = []
 _FAST_TOOLTIP_FILTERS = []
 _PATH_SELECTOR_HOVER_FILTERS = {}
+_PATH_SELECTOR_LABEL_FILTERS = {}
 
 _PLACEHOLDER_TEXT_COLOR = (153, 153, 153)
+
+
+def _install_path_label_geometry_filter(control_name, widget, label, padding):
+    qt = load_qt()
+    QtCore = qt.QtCore
+    existing_filter = _PATH_SELECTOR_LABEL_FILTERS.get(control_name)
+    if (
+        existing_filter is not None
+        and existing_filter.widget is widget
+        and existing_filter.label is label
+    ):
+        existing_filter.padding = padding
+        existing_filter.update_geometry()
+        return
+
+    class PathLabelGeometryFilter(QtCore.QObject):
+        def __init__(self, control_widget, path_label, left_padding):
+            super(PathLabelGeometryFilter, self).__init__(control_widget)
+            self.widget = control_widget
+            self.label = path_label
+            self.padding = left_padding
+
+        def update_geometry(self):
+            self.label.setGeometry(
+                self.widget.rect().adjusted(self.padding, 0, -4, 0)
+            )
+
+        def eventFilter(self, watched, event):
+            if watched is self.widget and event.type() == QtCore.QEvent.Resize:
+                self.update_geometry()
+            return False
+
+    geometry_filter = PathLabelGeometryFilter(widget, label, padding)
+    widget.installEventFilter(geometry_filter)
+    _PATH_SELECTOR_LABEL_FILTERS[control_name] = geometry_filter
+    geometry_filter.update_geometry()
+
+
+def _style_left_aligned_path_label(
+    control_name,
+    location_button,
+    native_label,
+    text_color,
+    text_left_padding,
+    qt,
+    overlay_widget=None,
+):
+    QtCore, QtWidgets = qt.QtCore, qt.QtWidgets
+    button_widget = location_button.findChild(QtWidgets.QAbstractButton)
+    if button_widget is None:
+        button_widget = location_button.findChild(QtWidgets.QWidget)
+    if button_widget is None:
+        button_widget = location_button
+    if overlay_widget is None:
+        overlay_widget = button_widget
+
+    path_label = location_button.findChild(
+        QtWidgets.QLabel,
+        "xGenToolsPathDisplayLabel",
+    )
+    if not native_label and path_label is not None:
+        native_label = path_label.text()
+
+    align_left = getattr(QtCore.Qt, "AlignLeft", None)
+    align_vcenter = getattr(QtCore.Qt, "AlignVCenter", None)
+    if align_left is None:
+        align_left = QtCore.Qt.AlignmentFlag.AlignLeft
+    if align_vcenter is None:
+        align_vcenter = QtCore.Qt.AlignmentFlag.AlignVCenter
+    transparent_for_mouse = getattr(
+        QtCore.Qt,
+        "WA_TransparentForMouseEvents",
+        None,
+    )
+    if transparent_for_mouse is None:
+        transparent_for_mouse = QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
+
+    cmds.iconTextButton(
+        control_name,
+        edit=True,
+        align="left",
+        label="",
+    )
+    if path_label is None:
+        path_label = QtWidgets.QLabel(overlay_widget)
+        path_label.setObjectName("xGenToolsPathDisplayLabel")
+    else:
+        path_label.setParent(overlay_widget)
+    path_label.setAttribute(transparent_for_mouse, True)
+    path_label.setFont(button_widget.font())
+    path_label.setText(native_label)
+    path_label.setAlignment(align_left | align_vcenter)
+    path_label.setStyleSheet(
+        "QLabel#xGenToolsPathDisplayLabel {{ "
+        "background: transparent; color: {}; border: none; "
+        "font-weight: bold; padding: 0px; }}".format(text_color)
+    )
+    _install_path_label_geometry_filter(
+        control_name,
+        overlay_widget,
+        path_label,
+        text_left_padding,
+    )
+    path_label.show()
+    path_label.raise_()
 
 
 def _install_native_button_hover_filter(control_name, widget, hover_color):
@@ -180,6 +286,7 @@ def style_path_selector_controls(
     pressed_color="rgb(30, 66, 68)",
     text_align="left",
     native_hover_color=None,
+    text_left_padding=4,
 ):
     icon_button = find_widget(icon_control)
     location_button = find_widget(location_control)
@@ -204,8 +311,6 @@ def style_path_selector_controls(
         query=True,
         label=True,
     )
-    if not native_label and path_label is not None:
-        native_label = path_label.text()
     location_button.setStyleSheet(
         "QToolButton, QPushButton {{ "
         "background-color: {}; color: {}; text-align: {}; "
@@ -229,41 +334,14 @@ def style_path_selector_controls(
             align="center",
         )
     else:
-        align_left = getattr(QtCore.Qt, "AlignLeft", None)
-        align_vcenter = getattr(QtCore.Qt, "AlignVCenter", None)
-        if align_left is None:
-            align_left = QtCore.Qt.AlignmentFlag.AlignLeft
-        if align_vcenter is None:
-            align_vcenter = QtCore.Qt.AlignmentFlag.AlignVCenter
-        transparent_for_mouse = getattr(
-            QtCore.Qt,
-            "WA_TransparentForMouseEvents",
-            None,
+        _style_left_aligned_path_label(
+            location_control,
+            location_button,
+            native_label,
+            text_color,
+            text_left_padding,
+            qt,
         )
-        if transparent_for_mouse is None:
-            transparent_for_mouse = (
-                QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
-            )
-
-        if path_label is None:
-            path_label = QtWidgets.QLabel(location_button)
-            path_label.setObjectName("xGenToolsPathDisplayLabel")
-            path_label.setAttribute(transparent_for_mouse, True)
-            path_label.setFont(location_button.font())
-            path_label.show()
-
-        path_label.setText(native_label)
-        path_label.setAlignment(align_left | align_vcenter)
-        path_label.setStyleSheet(
-            "QLabel#xGenToolsPathDisplayLabel {{ "
-            "background: transparent; color: {}; border: none; "
-            "font-weight: bold; padding: 0px; }}".format(text_color)
-        )
-        path_label.setGeometry(
-            location_button.contentsRect().adjusted(4, 0, -4, 0)
-        )
-        path_label.raise_()
-        cmds.iconTextButton(location_control, edit=True, label="")
 
     icon_button.setStyleSheet(
         "QToolButton, QPushButton {{ "
@@ -313,6 +391,19 @@ def style_render_folder_controls(has_folder_path):
         "background-color: rgb(51, 49, 77); "
         "border: 1px solid rgb(33, 31, 59); color: white; }}"
         .format(normal_background, text_color)
+    )
+    _style_left_aligned_path_label(
+        BUTTON_RENDER_LOCATION,
+        location_button,
+        cmds.iconTextButton(
+            BUTTON_RENDER_LOCATION,
+            query=True,
+            label=True,
+        ),
+        text_color,
+        7,
+        load_qt(),
+        overlay_widget=location_button,
     )
     icon_button.setStyleSheet(
         "QToolButton, QPushButton {{ "

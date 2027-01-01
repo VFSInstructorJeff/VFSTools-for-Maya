@@ -3073,7 +3073,7 @@ def _refresh_gs_curvetools_ui():
             BUTTON_GS_CURVETOOLS_LOCATION,
             edit=True,
             label=display_text,
-            align="center",
+            align="left",
             annotation=mod_path or "",
         )
     style_path_selector_controls(
@@ -3083,8 +3083,9 @@ def _refresh_gs_curvetools_ui():
         border_color="rgb(64, 64, 64)",
         hover_color="rgb(66, 66, 66)",
         pressed_color="rgb(42, 42, 42)",
-        text_align="center",
+        text_align="left",
         native_hover_color=(66.0 / 255.0,) * 3,
+        text_left_padding=7,
     )
     if cmds.button(BUTTON_GS_CURVETOOLS, exists=True):
         cmds.button(BUTTON_GS_CURVETOOLS, edit=True, enable=True)
@@ -3213,8 +3214,9 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         border_color="rgb(48, 99, 102)",
         hover_color="rgb(66, 66, 66)",
         pressed_color="rgb(39, 74, 84)",
-        text_align="center",
+        text_align="left",
         native_hover_color=(66.0 / 255.0,) * 3,
+        text_left_padding=7,
     )
 
 
