@@ -25,6 +25,21 @@ _SF6_CHECKBOX_OPTION_VARS = (
 )
 
 
+def _sf6_folder_display_path(folder_path):
+    normalized_path = os.path.normpath(folder_path)
+    _, path_without_drive = os.path.splitdrive(normalized_path)
+    folder_parts = [
+        part
+        for part in path_without_drive.replace("\\", "/").split("/")
+        if part
+    ]
+    while folder_parts and folder_parts[0] in (".", ".."):
+        folder_parts.pop(0)
+    if len(folder_parts) > 3:
+        return "../" + "/".join(folder_parts[-3:])
+    return normalized_path.replace("\\", "/")
+
+
 def show_message(title, message, icon="information"):
     cmds.confirmDialog(
         title=title,
@@ -356,12 +371,16 @@ def confirm_create_sf6_mod_files(
     )
     noesis_checkbox = add_sf6_option(
         "Texture Format Conversion (noesis)",
-        noesis_export_dir if noesis_export_dir else "Default Noesis export folder",
+        _sf6_folder_display_path(noesis_export_dir)
+        if noesis_export_dir
+        else "Default Noesis export folder",
         _SF6_CHECKBOX_OPTION_VARS[1],
     )
     copy_checkbox = add_sf6_option(
         "Copy Textures To MOD (fluffy mod manager)",
-        mod_files_dir if mod_files_dir else "Default MOD files folder",
+        _sf6_folder_display_path(mod_files_dir)
+        if mod_files_dir
+        else "Default MOD files folder",
         _SF6_CHECKBOX_OPTION_VARS[2],
     )
 
