@@ -13,6 +13,7 @@ from characters.xgen_template.constants import (
     BUTTON_RENDER_TEXTURES,
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
+    BUTTON_SF6_GEOMETRY,
     DROPDOWN_MENUS,
     FIELD_COLOR,
     FOOTER_AUTHOR,
@@ -42,6 +43,9 @@ from characters.xgen_template.constants import (
     STEP_SF6_NOESIS_INSTALL,
     STEP_SF6_NOESIS_EXPORT,
     STEP_SF6_MOD_FILES,
+    STEP_SF6_GEOMETRY_BLENDER,
+    STEP_SF6_GEOMETRY_FBX,
+    STEP_SF6_GEOMETRY_MOD,
     STEP_LABELS,
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
@@ -610,6 +614,9 @@ def install_step_hover_effects():
             STEP_SF6_NOESIS_INSTALL,
             STEP_SF6_NOESIS_EXPORT,
             STEP_SF6_MOD_FILES,
+            STEP_SF6_GEOMETRY_BLENDER,
+            STEP_SF6_GEOMETRY_FBX,
+            STEP_SF6_GEOMETRY_MOD,
         ):
             hover_filter = StepHoverFilter(
                 widget,
@@ -743,6 +750,7 @@ def install_fast_tooltips():
         BUTTON_RENDER_TEXTURES,
         BUTTON_GS_CURVETOOLS,
         BUTTON_CREATE_SF6_MOD_FILES,
+        BUTTON_SF6_GEOMETRY,
     ):
         control_help.append(
             (
@@ -756,6 +764,9 @@ def install_fast_tooltips():
         STEP_SF6_NOESIS_INSTALL,
         STEP_SF6_NOESIS_EXPORT,
         STEP_SF6_MOD_FILES,
+        STEP_SF6_GEOMETRY_BLENDER,
+        STEP_SF6_GEOMETRY_FBX,
+        STEP_SF6_GEOMETRY_MOD,
     ):
         control_help.append(
             (step_control, cmds.text(step_control, query=True, annotation=True))

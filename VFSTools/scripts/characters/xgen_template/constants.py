@@ -33,6 +33,15 @@ SF6_NOESIS_EXPORT_PLACEHOLDER = "Noesis export"
 BUTTON_SF6_MOD_FILES_FOLDER = "xGenToolsSf6ModFilesFolderButton"
 BUTTON_SF6_MOD_FILES_LOCATION = "xGenToolsSf6ModFilesLocationButton"
 SF6_MOD_FILES_PLACEHOLDER = "MOD files"
+BUTTON_SF6_GEOMETRY_BLENDER_FOLDER = "xGenToolsSf6GeometryBlenderFolderButton"
+BUTTON_SF6_GEOMETRY_BLENDER_LOCATION = "xGenToolsSf6GeometryBlenderLocationButton"
+SF6_GEOMETRY_BLENDER_PLACEHOLDER = "Blender Path"
+BUTTON_SF6_GEOMETRY_FBX_FOLDER = "xGenToolsSf6GeometryFbxFolderButton"
+BUTTON_SF6_GEOMETRY_FBX_LOCATION = "xGenToolsSf6GeometryFbxLocationButton"
+SF6_GEOMETRY_FBX_PLACEHOLDER = "FBX Path"
+BUTTON_SF6_GEOMETRY_MOD_FOLDER = "xGenToolsSf6GeometryModFolderButton"
+BUTTON_SF6_GEOMETRY_MOD_LOCATION = "xGenToolsSf6GeometryModLocationButton"
+SF6_GEOMETRY_MOD_PLACEHOLDER = "MOD Path"
 BUTTON_GS_CURVETOOLS_FOLDER = "xGenToolsGsCurveToolsFolderButton"
 BUTTON_GS_CURVETOOLS_LOCATION = "xGenToolsGsCurveToolsLocationButton"
 GS_CURVETOOLS_PLACEHOLDER = "GS Curve Tools.mod"
@@ -61,6 +70,9 @@ STEP_SF6_SBS = "xGenToolsStepSf6Sbs"
 STEP_SF6_NOESIS_INSTALL = "xGenToolsStepSf6NoesisInstall"
 STEP_SF6_NOESIS_EXPORT = "xGenToolsStepSf6NoesisExport"
 STEP_SF6_MOD_FILES = "xGenToolsStepSf6ModFiles"
+STEP_SF6_GEOMETRY_BLENDER = "xGenToolsStepSf6GeometryBlender"
+STEP_SF6_GEOMETRY_FBX = "xGenToolsStepSf6GeometryFbx"
+STEP_SF6_GEOMETRY_MOD = "xGenToolsStepSf6GeometryMod"
 STEP_LABELS = (
     STEP_1,
     STEP_2,
@@ -75,6 +87,9 @@ STEP_LABELS = (
     STEP_SF6_NOESIS_INSTALL,
     STEP_SF6_NOESIS_EXPORT,
     STEP_SF6_MOD_FILES,
+    STEP_SF6_GEOMETRY_BLENDER,
+    STEP_SF6_GEOMETRY_FBX,
+    STEP_SF6_GEOMETRY_MOD,
 )
 BUTTON_SAVE_TEMPLATE = "xGenToolsSaveTemplateButton"
 BUTTON_SAVE_ALL_TEMPLATES = "xGenToolsSaveAllTemplatesButton"
@@ -83,6 +98,7 @@ BUTTON_CLEAN_START = "xGenToolsResetButton"
 BUTTON_INSTALL_PLUGINS = "xGenToolsInstallPluginsButton"
 BUTTON_RENDER_TEXTURES = "xGenToolsRenderTexturesButton"
 BUTTON_CREATE_SF6_MOD_FILES = "xGenToolsCreateSf6ModFilesButton"
+BUTTON_SF6_GEOMETRY = "xGenToolsSf6GeometryButton"
 FOOTER_HELP = "xGenToolsFooterHelp"
 FOOTER_TOOLTIPS_TOGGLE = "xGenToolsFooterTooltipsToggle"
 FOOTER_AUTHOR = "xGenToolsFooterAuthor"
@@ -167,6 +183,12 @@ OPTION_VAR_SF6_NOESIS_EXPORT_PATH = "xGenTools_Sf6NoesisExportPath"
 OPTION_VAR_SF6_NOESIS_EXPORT_HISTORY = "xGenTools_Sf6NoesisExportHistory"
 OPTION_VAR_SF6_MOD_FILES_PATH = "xGenTools_Sf6ModFilesPath"
 OPTION_VAR_SF6_MOD_FILES_HISTORY = "xGenTools_Sf6ModFilesHistory"
+OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH = "xGenTools_Sf6GeometryBlenderPath"
+OPTION_VAR_SF6_GEOMETRY_BLENDER_HISTORY = "xGenTools_Sf6GeometryBlenderHistory"
+OPTION_VAR_SF6_GEOMETRY_FBX_PATH = "xGenTools_Sf6GeometryFbxPath"
+OPTION_VAR_SF6_GEOMETRY_FBX_HISTORY = "xGenTools_Sf6GeometryFbxHistory"
+OPTION_VAR_SF6_GEOMETRY_MOD_PATH = "xGenTools_Sf6GeometryModPath"
+OPTION_VAR_SF6_GEOMETRY_MOD_HISTORY = "xGenTools_Sf6GeometryModHistory"
 OPTION_VAR_GS_CURVETOOLS_MOD_PATH = "xGenTools_GsCurveToolsModPath"
 
 # Dropdown labels

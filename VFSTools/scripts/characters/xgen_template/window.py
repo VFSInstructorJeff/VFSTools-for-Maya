@@ -45,6 +45,13 @@ from characters.xgen_template.constants import (
     BUTTON_SF6_NOESIS_INSTALL_LOCATION,
     BUTTON_SF6_SBS_FOLDER,
     BUTTON_SF6_SBS_LOCATION,
+    BUTTON_SF6_GEOMETRY,
+    BUTTON_SF6_GEOMETRY_BLENDER_FOLDER,
+    BUTTON_SF6_GEOMETRY_BLENDER_LOCATION,
+    BUTTON_SF6_GEOMETRY_FBX_FOLDER,
+    BUTTON_SF6_GEOMETRY_FBX_LOCATION,
+    BUTTON_SF6_GEOMETRY_MOD_FOLDER,
+    BUTTON_SF6_GEOMETRY_MOD_LOCATION,
     CLEAN_START_BODY_BACKGROUND,
     CLEAN_START_HEADER_BACKGROUND,
     FIELD_COLOR,
@@ -81,6 +88,12 @@ from characters.xgen_template.constants import (
     OPTION_VAR_SAVE_TEMPLATE_PATH,
     OPTION_VAR_SF6_MOD_FILES_HISTORY,
     OPTION_VAR_SF6_MOD_FILES_PATH,
+    OPTION_VAR_SF6_GEOMETRY_BLENDER_HISTORY,
+    OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
+    OPTION_VAR_SF6_GEOMETRY_FBX_HISTORY,
+    OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
+    OPTION_VAR_SF6_GEOMETRY_MOD_HISTORY,
+    OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
     OPTION_VAR_SF6_NOESIS_EXPORT_HISTORY,
     OPTION_VAR_SF6_NOESIS_EXPORT_PATH,
     OPTION_VAR_SF6_NOESIS_INSTALL_HISTORY,
@@ -95,6 +108,9 @@ from characters.xgen_template.constants import (
     SELECTED_TEMPLATE_LABEL,
     SECTION_HEADER_HEIGHT,
     SF6_MOD_FILES_PLACEHOLDER,
+    SF6_GEOMETRY_BLENDER_PLACEHOLDER,
+    SF6_GEOMETRY_FBX_PLACEHOLDER,
+    SF6_GEOMETRY_MOD_PLACEHOLDER,
     SF6_NOESIS_EXPORT_PLACEHOLDER,
     SF6_NOESIS_INSTALL_PLACEHOLDER,
     SF6_SBS_PLACEHOLDER,
@@ -108,6 +124,9 @@ from characters.xgen_template.constants import (
     STEP_8,
     STEP_9,
     STEP_SF6_MOD_FILES,
+    STEP_SF6_GEOMETRY_BLENDER,
+    STEP_SF6_GEOMETRY_FBX,
+    STEP_SF6_GEOMETRY_MOD,
     STEP_SF6_NOESIS_EXPORT,
     STEP_SF6_NOESIS_INSTALL,
     STEP_SF6_SBS,
@@ -2816,8 +2835,6 @@ def build_ui():
             help_html,
         )
 
-    install_step_hover_effects()
-
     cmds.separator(height=3, style="none")
     _action_button(
         BUTTON_CREATE_SF6_MOD_FILES,
@@ -2834,6 +2851,53 @@ def build_ui():
             "into the Fluffy Mod Manager folder.",
         ),
         _create_sf6_mod_files_from_window,
+        pressed_color=(31, 62, 65),
+        hover_color=(156, 255, 252),
+        text_align="center",
+    )
+
+    cmds.separator(height=4, style="none")
+    cmds.separator(style="single", height=5)
+    for (
+        step_ctrl,
+        number,
+        icon_ctrl,
+        loc_ctrl,
+        placeholder,
+        path_var,
+        hist_var,
+        is_file,
+        caption,
+        help_html,
+        file_filter,
+    ) in _sf6_geometry_path_row_specs():
+        _build_sf6_path_row(
+            step_ctrl,
+            number,
+            icon_ctrl,
+            loc_ctrl,
+            placeholder,
+            path_var,
+            hist_var,
+            is_file,
+            caption,
+            help_html,
+            file_filter=file_filter,
+        )
+
+    install_step_hover_effects()
+
+    cmds.separator(height=3, style="none")
+    _action_button(
+        BUTTON_SF6_GEOMETRY,
+        "SF6 GEOMETRY",
+        (0.42, 0.84, 0.88),
+        _tooltip(
+            270,
+            "SF6 Geometry processing will be added next.<br>"
+            "The selected Blender, FBX, and MOD paths are saved.",
+        ),
+        _sf6_geometry_not_implemented,
         pressed_color=(31, 62, 65),
         hover_color=(156, 255, 252),
         text_align="center",
@@ -2986,6 +3050,64 @@ def _sf6_path_row_specs():
                 "<b><i>.241101895</i></b> files will be copied.<br>"
                 "Right-click the path box for saved history.",
             ),
+        ),
+    )
+
+
+def _sf6_geometry_path_row_specs():
+    return (
+        (
+            STEP_SF6_GEOMETRY_BLENDER,
+            1,
+            BUTTON_SF6_GEOMETRY_BLENDER_FOLDER,
+            BUTTON_SF6_GEOMETRY_BLENDER_LOCATION,
+            SF6_GEOMETRY_BLENDER_PLACEHOLDER,
+            OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
+            OPTION_VAR_SF6_GEOMETRY_BLENDER_HISTORY,
+            True,
+            "Select Blender Executable",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the Blender executable<br>"
+                "(e.g. <b><i>blender.exe</i></b>).<br>"
+                "Right-click the path box for saved history.",
+            ),
+            "Blender Executable (blender.exe)",
+        ),
+        (
+            STEP_SF6_GEOMETRY_FBX,
+            2,
+            BUTTON_SF6_GEOMETRY_FBX_FOLDER,
+            BUTTON_SF6_GEOMETRY_FBX_LOCATION,
+            SF6_GEOMETRY_FBX_PLACEHOLDER,
+            OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
+            OPTION_VAR_SF6_GEOMETRY_FBX_HISTORY,
+            False,
+            "Select FBX Folder",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the folder containing<br>"
+                "the FBX files for geometry processing.<br>"
+                "Right-click the path box for saved history.",
+            ),
+            None,
+        ),
+        (
+            STEP_SF6_GEOMETRY_MOD,
+            3,
+            BUTTON_SF6_GEOMETRY_MOD_FOLDER,
+            BUTTON_SF6_GEOMETRY_MOD_LOCATION,
+            SF6_GEOMETRY_MOD_PLACEHOLDER,
+            OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
+            OPTION_VAR_SF6_GEOMETRY_MOD_HISTORY,
+            False,
+            "Select MOD Folder",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the SF6 MOD destination folder.<br>"
+                "Right-click the path box for saved history.",
+            ),
+            None,
         ),
     )
 
@@ -3191,9 +3313,12 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         if path_var in (
             OPTION_VAR_SF6_NOESIS_EXPORT_PATH,
             OPTION_VAR_SF6_MOD_FILES_PATH,
+            OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
         ):
             display_text = condensed_folder_tail(current_path)
-        elif current_path.lower().endswith(".sbs"):
+        elif current_path.lower().endswith(".sbs") or (
+            path_var == OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH
+        ):
             display_text = "../{}".format(os.path.basename(current_path))
         else:
             parent_folder = os.path.basename(os.path.normpath(current_path))
@@ -3224,7 +3349,16 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
     )
 
 
-def _choose_sf6_path(icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption):
+def _choose_sf6_path(
+    icon_ctrl,
+    loc_ctrl,
+    placeholder,
+    path_var,
+    hist_var,
+    is_file,
+    caption,
+    file_filter=None,
+):
     try:
         current_path = read_option_var_string(path_var)
         starting_dir = (
@@ -3244,7 +3378,9 @@ def _choose_sf6_path(icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_fi
             startingDirectory=starting_dir,
         )
         if is_file:
-            dialog_kwargs["fileFilter"] = "Substance Designer (*.sbs)"
+            dialog_kwargs["fileFilter"] = (
+                file_filter or "Substance Designer (*.sbs)"
+            )
         selected = cmds.fileDialog2(**dialog_kwargs)
         if not selected:
             return
@@ -3300,6 +3436,7 @@ def _build_sf6_path_row(
     is_file,
     caption,
     help_html,
+    file_filter=None,
 ):
     cmds.separator(height=3, style="none")
     cmds.rowLayout(
@@ -3317,7 +3454,14 @@ def _build_sf6_path_row(
     _step_number(step_ctrl, number, number_color=(0.42, 0.84, 0.88))
     cmds.text(step_ctrl, edit=True, font="boldLabelFont", annotation=help_html)
     browse_cb = lambda *_args: _choose_sf6_path(
-        icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption
+        icon_ctrl,
+        loc_ctrl,
+        placeholder,
+        path_var,
+        hist_var,
+        is_file,
+        caption,
+        file_filter,
     )
     cmds.iconTextButton(
         icon_ctrl,
@@ -3351,6 +3495,13 @@ def _build_sf6_path_row(
     )
     cmds.setParent("..")
     _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
+
+
+def _sf6_geometry_not_implemented(*_):
+    show_message(
+        "SF6 Geometry",
+        "SF6 Geometry processing will be added in the next step.",
+    )
 
 
 def _create_sf6_mod_files_from_window(*_):
