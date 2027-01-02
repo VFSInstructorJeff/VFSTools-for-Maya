@@ -152,6 +152,7 @@ from characters.xgen_template.menus import (
 )
 from characters.xgen_template.paths import (
     condensed_folder_path,
+    condensed_folder_tail,
     project_root,
     resolve_template_path,
     template_json_files,
@@ -3188,16 +3189,22 @@ def _launch_gs_curvetools(*_):
 def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
     current_path = read_option_var_string(path_var)
     if current_path:
-        parent_folder = (
-            os.path.basename(os.path.dirname(current_path))
-            if current_path.lower().endswith(".sbs")
-            else os.path.basename(os.path.normpath(current_path))
-        )
-        display_text = (
-            "../{}".format(parent_folder)
-            if parent_folder
-            else os.path.basename(current_path)
-        )
+        if path_var in (
+            OPTION_VAR_SF6_NOESIS_EXPORT_PATH,
+            OPTION_VAR_SF6_MOD_FILES_PATH,
+        ):
+            display_text = condensed_folder_tail(current_path)
+        else:
+            parent_folder = (
+                os.path.basename(os.path.dirname(current_path))
+                if current_path.lower().endswith(".sbs")
+                else os.path.basename(os.path.normpath(current_path))
+            )
+            display_text = (
+                "../{}".format(parent_folder)
+                if parent_folder
+                else os.path.basename(current_path)
+            )
     else:
         display_text = placeholder
     cmds.iconTextButton(

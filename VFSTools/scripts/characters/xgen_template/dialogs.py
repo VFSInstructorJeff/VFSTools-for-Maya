@@ -5,7 +5,11 @@ import os
 
 import maya.cmds as cmds
 
-from characters.xgen_template.paths import condensed_folder_path, project_root
+from characters.xgen_template.paths import (
+    condensed_folder_path,
+    condensed_folder_tail,
+    project_root,
+)
 from characters.xgen_template.prefs import read_option_var_bool, write_option_var_bool
 from characters.xgen_template.qt import load_qt, main_window
 
@@ -23,21 +27,6 @@ _SF6_CHECKBOX_OPTION_VARS = (
     "xGenToolsSf6NoesisConvert",
     "xGenToolsSf6CopyToMod",
 )
-
-
-def _sf6_folder_display_path(folder_path):
-    normalized_path = os.path.normpath(folder_path)
-    _, path_without_drive = os.path.splitdrive(normalized_path)
-    folder_parts = [
-        part
-        for part in path_without_drive.replace("\\", "/").split("/")
-        if part
-    ]
-    while folder_parts and folder_parts[0] in (".", ".."):
-        folder_parts.pop(0)
-    if len(folder_parts) > 3:
-        return "../" + "/".join(folder_parts[-3:])
-    return normalized_path.replace("\\", "/")
 
 
 def show_message(title, message, icon="information"):
@@ -371,14 +360,14 @@ def confirm_create_sf6_mod_files(
     )
     noesis_checkbox = add_sf6_option(
         "Texture Format Conversion (noesis)",
-        _sf6_folder_display_path(noesis_export_dir)
+        condensed_folder_tail(noesis_export_dir)
         if noesis_export_dir
         else "Default Noesis export folder",
         _SF6_CHECKBOX_OPTION_VARS[1],
     )
     copy_checkbox = add_sf6_option(
         "Copy Textures To MOD (fluffy mod manager)",
-        _sf6_folder_display_path(mod_files_dir)
+        condensed_folder_tail(mod_files_dir)
         if mod_files_dir
         else "Default MOD files folder",
         _SF6_CHECKBOX_OPTION_VARS[2],

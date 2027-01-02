@@ -36,6 +36,26 @@ def condensed_folder_path(folder_path, last_folder_only=False):
     return relative_path
 
 
+def condensed_folder_tail(folder_path, folder_count=3):
+    if not folder_path:
+        return ""
+    if folder_count < 1:
+        raise ValueError("The folder count must be at least one.")
+
+    normalized_path = os.path.normpath(folder_path)
+    _, path_without_drive = os.path.splitdrive(normalized_path)
+    folder_parts = [
+        part
+        for part in path_without_drive.replace("\\", "/").split("/")
+        if part
+    ]
+    while folder_parts and folder_parts[0] in (".", ".."):
+        folder_parts.pop(0)
+    if len(folder_parts) > folder_count:
+        return "../" + "/".join(folder_parts[-folder_count:])
+    return normalized_path.replace("\\", "/")
+
+
 def resolve_template_path(path):
     path = (path or "").strip()
     if not path:
