@@ -52,6 +52,8 @@ from characters.xgen_template.constants import (
     BUTTON_SF6_GEOMETRY_FBX_LOCATION,
     BUTTON_SF6_GEOMETRY_MOD_FOLDER,
     BUTTON_SF6_GEOMETRY_MOD_LOCATION,
+    BUTTON_SF6_HAIR_RIG_FOLDER,
+    BUTTON_SF6_HAIR_RIG_LOCATION,
     BUTTON_SF6_EXPORT_PATH_01_FOLDER,
     BUTTON_SF6_EXPORT_PATH_01_LOCATION,
     BUTTON_SF6_EXPORT_PATH_02_FOLDER,
@@ -66,6 +68,7 @@ from characters.xgen_template.constants import (
     FIELD_COLOR,
     FIELD_HEIGHT,
     FIELD_ROW_HEIGHT,
+    FIELD_SF6_HAIR_PART_NAME,
     EXPORT_SCROLL_LAYOUT_NAME,
     FOOTER_AUTHOR,
     FOOTER_HELP,
@@ -84,6 +87,9 @@ from characters.xgen_template.constants import (
     MENU_MATERIAL,
     MENU_RENDER_SIZE,
     MENU_SAMPLING_QUALITY,
+    MENU_SF6_HAIR_EXPORT_GROUP,
+    MENU_SF6_HAIR_RIG_JOINT,
+    MENU_SF6_UNIFIED_NORMALS_GROUP,
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
     NORMAL_BAKE_OUTPUT_FILENAME,
@@ -104,6 +110,12 @@ from characters.xgen_template.constants import (
     OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
     OPTION_VAR_SF6_GEOMETRY_MOD_HISTORY,
     OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
+    OPTION_VAR_SF6_HAIR_EXPORT_GROUP,
+    OPTION_VAR_SF6_HAIR_RIG_HISTORY,
+    OPTION_VAR_SF6_HAIR_RIG_JOINT,
+    OPTION_VAR_SF6_HAIR_PART_NAME,
+    OPTION_VAR_SF6_HAIR_RIG_PATH,
+    OPTION_VAR_SF6_UNIFIED_NORMALS_GROUP,
     OPTION_VAR_SF6_NOESIS_EXPORT_HISTORY,
     OPTION_VAR_SF6_NOESIS_EXPORT_PATH,
     OPTION_VAR_SF6_NOESIS_INSTALL_HISTORY,
@@ -114,13 +126,22 @@ from characters.xgen_template.constants import (
     RENDER_FOLDER_PLACEHOLDER,
     ROW_NUMBER_WIDTH,
     SF6_GEOMETRY_ACCENT_COLOR,
-    SF6_GEOMETRY_BUTTON_HOVER_BORDER_COLOR,
-    SF6_GEOMETRY_BUTTON_HOVER_COLOR,
-    SF6_GEOMETRY_BUTTON_PRESSED_BORDER_COLOR,
-    SF6_GEOMETRY_BUTTON_PRESSED_COLOR,
-    SF6_GEOMETRY_PATH_BORDER_COLOR,
-    SF6_GEOMETRY_PATH_PRESSED_COLOR,
     SF6_GEOMETRY_ROW_COLOR,
+    SF6_HAIR_HUE_25_ACCENT_COLOR,
+    SF6_HAIR_HUE_25_ROW_COLOR,
+    SF6_HAIR_HUE_50_ACCENT_COLOR,
+    SF6_HAIR_HUE_50_ROW_COLOR,
+    SF6_HAIR_HUE_50_BUTTON_HOVER_BORDER_COLOR,
+    SF6_HAIR_HUE_50_BUTTON_HOVER_COLOR,
+    SF6_HAIR_HUE_50_BUTTON_PRESSED_BORDER_COLOR,
+    SF6_HAIR_HUE_50_BUTTON_PRESSED_COLOR,
+    SF6_HAIR_HUE_50_PATH_BORDER_COLOR,
+    SF6_HAIR_HUE_50_PATH_PRESSED_COLOR,
+    SF6_HAIR_LIGHT_BLUE_ACCENT_COLOR,
+    SF6_HAIR_LIGHT_BLUE_ROW_COLOR,
+    SF6_EXPORT_PATH_BORDER_COLOR,
+    SF6_EXPORT_PATH_PRESSED_COLOR,
+    SF6_EXPORT_PATH_ROW_COLOR,
     SF6_EXPORT_PATH_01_PLACEHOLDER,
     SF6_EXPORT_PATH_02_PLACEHOLDER,
     SF6_EXPORT_PATH_03_PLACEHOLDER,
@@ -134,6 +155,11 @@ from characters.xgen_template.constants import (
     SF6_GEOMETRY_BLENDER_PLACEHOLDER,
     SF6_GEOMETRY_FBX_PLACEHOLDER,
     SF6_GEOMETRY_MOD_PLACEHOLDER,
+    SF6_HAIR_EXPORT_GROUP_PLACEHOLDER,
+    SF6_HAIR_RIG_JOINT_PLACEHOLDER,
+    SF6_HAIR_PART_NAME_PLACEHOLDER,
+    SF6_HAIR_RIG_PLACEHOLDER,
+    SF6_UNIFIED_NORMALS_GROUP_PLACEHOLDER,
     SF6_NOESIS_EXPORT_PLACEHOLDER,
     SF6_NOESIS_INSTALL_PLACEHOLDER,
     SF6_SBS_PLACEHOLDER,
@@ -150,6 +176,11 @@ from characters.xgen_template.constants import (
     STEP_SF6_GEOMETRY_BLENDER,
     STEP_SF6_GEOMETRY_FBX,
     STEP_SF6_GEOMETRY_MOD,
+    STEP_SF6_HAIR_EXPORT_GROUP,
+    STEP_SF6_HAIR_RIG_FILE,
+    STEP_SF6_HAIR_PART_NAME,
+    STEP_SF6_HAIR_RIG_JOINT,
+    STEP_SF6_UNIFIED_NORMALS_GROUP,
     STEP_SF6_NOESIS_EXPORT,
     STEP_SF6_NOESIS_INSTALL,
     STEP_SF6_SBS,
@@ -208,6 +239,7 @@ from characters.xgen_template.prefs import (
     write_option_var_bool,
     write_option_var_string,
 )
+from characters.xgen_template.scene import scene_group_names
 from characters.xgen_template.render_monitor import (
     ARNOLD_INITIAL_SECONDS_PER_WORK_UNIT,
     GPU_BAKE_FIRST_RUN_SECONDS,
@@ -2897,6 +2929,73 @@ def build_ui():
 
     cmds.separator(height=4, style="none")
     cmds.separator(style="single", height=5)
+    _build_sf6_group_menu_row(
+        STEP_SF6_HAIR_EXPORT_GROUP,
+        1,
+        MENU_SF6_HAIR_EXPORT_GROUP,
+        _refresh_sf6_hair_export_group_menu,
+        _persist_sf6_hair_export_group,
+        SF6_HAIR_LIGHT_BLUE_ROW_COLOR,
+        SF6_HAIR_LIGHT_BLUE_ACCENT_COLOR,
+        _tooltip(
+            245,
+            "<b><i>Select</i></b> the top-level Outliner group containing "
+            "the hair cards to export.",
+        ),
+    )
+    _build_sf6_path_row(
+        STEP_SF6_HAIR_RIG_FILE,
+        2,
+        BUTTON_SF6_HAIR_RIG_FOLDER,
+        BUTTON_SF6_HAIR_RIG_LOCATION,
+        SF6_HAIR_RIG_PLACEHOLDER,
+        OPTION_VAR_SF6_HAIR_RIG_PATH,
+        OPTION_VAR_SF6_HAIR_RIG_HISTORY,
+        True,
+        "Select Hair Rig Maya ASCII File",
+        _tooltip(
+            245,
+            "<b><i>Select</i></b> the Maya ASCII <b><i>.ma</i></b> hair rig "
+            "to update.<br>"
+            "The result is saved as the next numbered sibling file.",
+        ),
+        file_filter="Maya ASCII (*.ma)",
+    )
+    _build_sf6_hair_part_name_row()
+
+    cmds.separator(style="single", height=5)
+    _build_sf6_group_menu_row(
+        STEP_SF6_HAIR_RIG_JOINT,
+        4,
+        MENU_SF6_HAIR_RIG_JOINT,
+        _refresh_sf6_hair_rig_joint_menu,
+        _persist_sf6_hair_rig_joint,
+        SF6_GEOMETRY_ROW_COLOR,
+        SF6_GEOMETRY_ACCENT_COLOR,
+        _tooltip(
+            245,
+            "<b><i>Choose</i></b> a joint from the selected hair rig.<br>"
+            "The hair-card vertices are weighted 100% to this joint.",
+        ),
+    )
+
+    cmds.separator(style="single", height=5)
+    _build_sf6_group_menu_row(
+        STEP_SF6_UNIFIED_NORMALS_GROUP,
+        5,
+        MENU_SF6_UNIFIED_NORMALS_GROUP,
+        _refresh_sf6_unified_normals_group_menu,
+        _persist_sf6_unified_normals_group,
+        SF6_HAIR_HUE_25_ROW_COLOR,
+        SF6_HAIR_HUE_25_ACCENT_COLOR,
+        _tooltip(
+            245,
+            "<b><i>Select</i></b> the top-level group containing the single "
+            "sphere used as the vertex-normal source.",
+        ),
+    )
+
+    cmds.separator(style="single", height=5)
     for (
         step_ctrl,
         number,
@@ -2928,20 +3027,24 @@ def build_ui():
     _action_button(
         BUTTON_SF6_GEOMETRY,
         "SF6 GEOMETRY",
-        SF6_GEOMETRY_ACCENT_COLOR,
+        SF6_HAIR_HUE_50_ACCENT_COLOR,
         _tooltip(
-            270,
-            "Converts the selected FBX with Noesis, then imports<br>"
-            "and exports the RE Mesh in Blender to the selected MOD folder.",
+            290,
+            "Exports and replaces hair-card geometry in a numbered Maya rig copy, "
+            "binds it to the selected skeleton joint, and transfers unified "
+            "sphere normals.<br>"
+            "The existing Noesis conversion and Blender RE Mesh steps remain "
+            "available below.",
         ),
         _show_sf6_geometry_options,
-        pressed_color=SF6_GEOMETRY_BUTTON_PRESSED_COLOR,
-        hover_color=SF6_GEOMETRY_BUTTON_HOVER_COLOR,
-        hover_border_color=SF6_GEOMETRY_BUTTON_HOVER_BORDER_COLOR,
-        pressed_border_color=SF6_GEOMETRY_BUTTON_PRESSED_BORDER_COLOR,
+        pressed_color=SF6_HAIR_HUE_50_BUTTON_PRESSED_COLOR,
+        hover_color=SF6_HAIR_HUE_50_BUTTON_HOVER_COLOR,
+        hover_border_color=SF6_HAIR_HUE_50_BUTTON_HOVER_BORDER_COLOR,
+        pressed_border_color=SF6_HAIR_HUE_50_BUTTON_PRESSED_BORDER_COLOR,
         text_align="center",
     )
 
+    cmds.separator(style="single", height=5)
     for (
         icon_ctrl,
         loc_ctrl,
@@ -3075,6 +3178,221 @@ def _toggle_tooltips_from_window(*_):
     show_completion_message("Tooltips: {}.".format("ON" if new_state else "OFF"))
 
 
+def _build_sf6_group_menu_row(
+    step_control,
+    number,
+    menu_name,
+    refresh_command,
+    change_command,
+    row_color,
+    number_color,
+    tooltip,
+):
+    cmds.separator(height=3, style="none")
+    cmds.rowLayout(
+        numberOfColumns=2,
+        adjustableColumn=2,
+        columnWidth2=(
+            ROW_NUMBER_WIDTH,
+            WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH,
+        ),
+        columnAttach2=("both", "both"),
+        height=FIELD_ROW_HEIGHT,
+        backgroundColor=row_color,
+    )
+    _step_number(step_control, number, number_color=number_color)
+    cmds.text(step_control, edit=True, font="boldLabelFont", annotation=tooltip)
+    cmds.optionMenu(
+        menu_name,
+        height=FIELD_HEIGHT,
+        backgroundColor=FIELD_COLOR,
+        annotation=tooltip,
+        beforeShowPopup=refresh_command,
+        changeCommand=change_command,
+    )
+    cmds.setParent("..")
+    refresh_command()
+
+
+def _refresh_sf6_group_menu(menu_name, placeholder, option_var_name):
+    if not cmds.optionMenu(menu_name, exists=True):
+        return []
+    for item in cmds.optionMenu(menu_name, query=True, itemListLong=True) or []:
+        cmds.deleteUI(item)
+
+    group_names = scene_group_names()
+    cmds.menuItem(
+        label=placeholder,
+        parent=menu_name,
+        enable=False,
+    )
+    for group_name in group_names:
+        cmds.menuItem(label=group_name, parent=menu_name)
+
+    saved_group = read_option_var_string(option_var_name)
+    selected_group = saved_group if saved_group in group_names else placeholder
+    cmds.optionMenu(
+        menu_name,
+        edit=True,
+        value=selected_group,
+        enable=bool(group_names),
+    )
+    set_dropdown_placeholder_color(menu_name, placeholder)
+    return group_names
+
+
+def _refresh_sf6_hair_export_group_menu(*_):
+    _refresh_sf6_group_menu(
+        MENU_SF6_HAIR_EXPORT_GROUP,
+        SF6_HAIR_EXPORT_GROUP_PLACEHOLDER,
+        OPTION_VAR_SF6_HAIR_EXPORT_GROUP,
+    )
+
+
+def _persist_sf6_group_menu(menu_name, placeholder, option_var_name):
+    selected_group = cmds.optionMenu(menu_name, query=True, value=True)
+    set_dropdown_placeholder_color(menu_name, placeholder)
+    if selected_group and selected_group != placeholder:
+        write_option_var_string(option_var_name, selected_group)
+
+
+def _persist_sf6_hair_export_group(*_):
+    _persist_sf6_group_menu(
+        MENU_SF6_HAIR_EXPORT_GROUP,
+        SF6_HAIR_EXPORT_GROUP_PLACEHOLDER,
+        OPTION_VAR_SF6_HAIR_EXPORT_GROUP,
+    )
+
+
+def _refresh_sf6_unified_normals_group_menu(*_):
+    _refresh_sf6_group_menu(
+        MENU_SF6_UNIFIED_NORMALS_GROUP,
+        SF6_UNIFIED_NORMALS_GROUP_PLACEHOLDER,
+        OPTION_VAR_SF6_UNIFIED_NORMALS_GROUP,
+    )
+
+
+def _persist_sf6_unified_normals_group(*_):
+    _persist_sf6_group_menu(
+        MENU_SF6_UNIFIED_NORMALS_GROUP,
+        SF6_UNIFIED_NORMALS_GROUP_PLACEHOLDER,
+        OPTION_VAR_SF6_UNIFIED_NORMALS_GROUP,
+    )
+
+
+def _refresh_sf6_hair_rig_joint_menu(*_):
+    if not cmds.optionMenu(MENU_SF6_HAIR_RIG_JOINT, exists=True):
+        return []
+    for item in cmds.optionMenu(
+        MENU_SF6_HAIR_RIG_JOINT,
+        query=True,
+        itemListLong=True,
+    ) or []:
+        cmds.deleteUI(item)
+
+    rig_path = read_option_var_string(OPTION_VAR_SF6_HAIR_RIG_PATH)
+    joint_paths = []
+    if rig_path:
+        try:
+            from characters import sf6_haircards_export
+
+            joint_paths = sf6_haircards_export.list_rig_joints(rig_path)
+        except (OSError, RuntimeError, ValueError) as error:
+            cmds.warning(
+                "[X-Gen HairCards Tools] Could not read joints from the Hair Rig: "
+                "{}".format(error)
+            )
+
+    cmds.menuItem(
+        label=SF6_HAIR_RIG_JOINT_PLACEHOLDER,
+        parent=MENU_SF6_HAIR_RIG_JOINT,
+        enable=False,
+    )
+    for joint_path in joint_paths:
+        cmds.menuItem(
+            label=joint_path,
+            parent=MENU_SF6_HAIR_RIG_JOINT,
+        )
+
+    saved_joint = read_option_var_string(OPTION_VAR_SF6_HAIR_RIG_JOINT)
+    selected_joint = saved_joint if saved_joint in joint_paths else (
+        SF6_HAIR_RIG_JOINT_PLACEHOLDER
+    )
+    cmds.optionMenu(
+        MENU_SF6_HAIR_RIG_JOINT,
+        edit=True,
+        value=selected_joint,
+        enable=bool(joint_paths),
+    )
+    set_dropdown_placeholder_color(
+        MENU_SF6_HAIR_RIG_JOINT,
+        SF6_HAIR_RIG_JOINT_PLACEHOLDER,
+    )
+    return joint_paths
+
+
+def _persist_sf6_hair_rig_joint(*_):
+    selected_joint = cmds.optionMenu(
+        MENU_SF6_HAIR_RIG_JOINT,
+        query=True,
+        value=True,
+    )
+    set_dropdown_placeholder_color(
+        MENU_SF6_HAIR_RIG_JOINT,
+        SF6_HAIR_RIG_JOINT_PLACEHOLDER,
+    )
+    if selected_joint and selected_joint != SF6_HAIR_RIG_JOINT_PLACEHOLDER:
+        write_option_var_string(OPTION_VAR_SF6_HAIR_RIG_JOINT, selected_joint)
+
+
+def _persist_sf6_hair_part_name(*_):
+    write_option_var_string(
+        OPTION_VAR_SF6_HAIR_PART_NAME,
+        cmds.textField(FIELD_SF6_HAIR_PART_NAME, query=True, text=True).strip(),
+    )
+
+
+def _build_sf6_hair_part_name_row():
+    tooltip = _tooltip(
+        245,
+        "<b><i>Enter</i></b> the exact rig geometry name to replace.<br>"
+        "The imported hair-card group will be renamed to match.",
+    )
+    cmds.separator(height=3, style="none")
+    cmds.rowLayout(
+        numberOfColumns=2,
+        adjustableColumn=2,
+        columnWidth2=(
+            ROW_NUMBER_WIDTH,
+            WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH,
+        ),
+        columnAttach2=("both", "both"),
+        height=FIELD_ROW_HEIGHT,
+        backgroundColor=SF6_HAIR_LIGHT_BLUE_ROW_COLOR,
+    )
+    _step_number(
+        STEP_SF6_HAIR_PART_NAME,
+        3,
+        number_color=SF6_HAIR_LIGHT_BLUE_ACCENT_COLOR,
+    )
+    cmds.text(
+        STEP_SF6_HAIR_PART_NAME,
+        edit=True,
+        font="boldLabelFont",
+        annotation=tooltip,
+    )
+    cmds.textField(
+        FIELD_SF6_HAIR_PART_NAME,
+        text=read_option_var_string(OPTION_VAR_SF6_HAIR_PART_NAME),
+        placeholderText=SF6_HAIR_PART_NAME_PLACEHOLDER,
+        height=FIELD_HEIGHT,
+        backgroundColor=FIELD_COLOR,
+        annotation=tooltip,
+        changeCommand=_persist_sf6_hair_part_name,
+    )
+    cmds.setParent("..")
+
+
 def _sf6_path_row_specs():
     return (
         (
@@ -3154,7 +3472,7 @@ def _sf6_geometry_path_row_specs():
     return (
         (
             STEP_SF6_GEOMETRY_BLENDER,
-            1,
+            6,
             BUTTON_SF6_GEOMETRY_BLENDER_FOLDER,
             BUTTON_SF6_GEOMETRY_BLENDER_LOCATION,
             SF6_GEOMETRY_BLENDER_PLACEHOLDER,
@@ -3172,7 +3490,7 @@ def _sf6_geometry_path_row_specs():
         ),
         (
             STEP_SF6_GEOMETRY_FBX,
-            2,
+            7,
             BUTTON_SF6_GEOMETRY_FBX_FOLDER,
             BUTTON_SF6_GEOMETRY_FBX_LOCATION,
             SF6_GEOMETRY_FBX_PLACEHOLDER,
@@ -3190,7 +3508,7 @@ def _sf6_geometry_path_row_specs():
         ),
         (
             STEP_SF6_GEOMETRY_MOD,
-            3,
+            8,
             BUTTON_SF6_GEOMETRY_MOD_FOLDER,
             BUTTON_SF6_GEOMETRY_MOD_LOCATION,
             SF6_GEOMETRY_MOD_PLACEHOLDER,
@@ -3453,7 +3771,7 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
             OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
         ) + SF6_EXPORT_PATH_OPTION_VARS:
             display_text = condensed_folder_tail(current_path, folder_count=3)
-        elif current_path.lower().endswith(".sbs") or (
+        elif path_var == OPTION_VAR_SF6_HAIR_RIG_PATH or current_path.lower().endswith(".sbs") or (
             path_var == OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH
         ):
             display_text = "../{}".format(os.path.basename(current_path))
@@ -3470,7 +3788,8 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
         OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
         OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
-    ) or path_var in SF6_EXPORT_PATH_OPTION_VARS
+    )
+    is_export_path = path_var in SF6_EXPORT_PATH_OPTION_VARS
     cmds.iconTextButton(
         loc_ctrl,
         edit=True,
@@ -3483,18 +3802,30 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         loc_ctrl,
         bool(current_path),
         border_color=(
-            SF6_GEOMETRY_PATH_BORDER_COLOR
+            SF6_HAIR_HUE_50_PATH_BORDER_COLOR
             if is_geometry_path
-            else "rgb(48, 99, 102)"
+            else (
+                SF6_EXPORT_PATH_BORDER_COLOR
+                if is_export_path
+                else "rgb(48, 99, 102)"
+            )
         ),
         hover_color="rgb(66, 66, 66)",
         pressed_color=(
-            SF6_GEOMETRY_PATH_PRESSED_COLOR
+            SF6_HAIR_HUE_50_PATH_PRESSED_COLOR
             if is_geometry_path
-            else "rgb(39, 74, 84)"
+            else (
+                SF6_EXPORT_PATH_PRESSED_COLOR
+                if is_export_path
+                else "rgb(39, 74, 84)"
+            )
         ),
         text_align="left",
-        native_hover_color=(66.0 / 255.0,) * 3,
+        native_hover_color=(
+            (215.0 / 255.0,) * 3
+            if is_export_path
+            else (66.0 / 255.0,) * 3
+        ),
         text_left_padding=7,
     )
 
@@ -3538,6 +3869,8 @@ def _choose_sf6_path(
         write_option_var_string(path_var, chosen)
         _record_path_history(hist_var, chosen)
         _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
+        if path_var == OPTION_VAR_SF6_HAIR_RIG_PATH:
+            _refresh_sf6_hair_rig_joint_menu()
     except Exception as error:
         cmds.warning("[X-Gen HairCards Tools] Path selection failed: {}".format(error))
         show_message("Path Selection Error", str(error), icon="critical")
@@ -3547,6 +3880,8 @@ def _select_sf6_history_item(icon_ctrl, loc_ctrl, placeholder, path_var, hist_va
     write_option_var_string(path_var, chosen)
     _record_path_history(hist_var, chosen)
     _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
+    if path_var == OPTION_VAR_SF6_HAIR_RIG_PATH:
+        _refresh_sf6_hair_rig_joint_menu()
 
 
 def _populate_sf6_history_menu(menu_name, icon_ctrl, loc_ctrl, placeholder, path_var, hist_var):
@@ -3563,6 +3898,7 @@ def _populate_sf6_history_menu(menu_name, icon_ctrl, loc_ctrl, placeholder, path
         label = (
             os.path.basename(item_path)
             if item_path.lower().endswith(".sbs")
+            or path_var == OPTION_VAR_SF6_HAIR_RIG_PATH
             else condensed_folder_path(item_path, last_folder_only=True)
         )
         cmds.menuItem(
@@ -3593,16 +3929,25 @@ def _build_sf6_path_row(
         OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
         OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
         OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
-    ) or path_var in SF6_EXPORT_PATH_OPTION_VARS
+    )
+    is_export_path = path_var in SF6_EXPORT_PATH_OPTION_VARS
     row_color = (
-        SF6_GEOMETRY_ROW_COLOR
+        SF6_HAIR_HUE_50_ROW_COLOR
         if is_geometry_path
-        else (0.19, 0.39, 0.40)
+        else (
+            SF6_EXPORT_PATH_ROW_COLOR
+            if is_export_path
+            else SF6_HAIR_LIGHT_BLUE_ROW_COLOR
+        )
     )
     number_color = (
-        SF6_GEOMETRY_ACCENT_COLOR
+        SF6_HAIR_HUE_50_ACCENT_COLOR
         if is_geometry_path
-        else (0.42, 0.84, 0.88)
+        else (
+            (0.78, 0.78, 0.78)
+            if is_export_path
+            else SF6_HAIR_LIGHT_BLUE_ACCENT_COLOR
+        )
     )
     cmds.separator(height=3, style="none")
     if show_number:
@@ -3675,20 +4020,85 @@ def _build_sf6_path_row(
 
 def _show_sf6_geometry_options(*_):
     import maya.utils
-    from characters import sf6_geometry_export
+    from characters import sf6_geometry_export, sf6_haircards_export
+
+    def _menu_value(menu_name, placeholder):
+        if not cmds.optionMenu(menu_name, exists=True):
+            return ""
+        value = cmds.optionMenu(menu_name, query=True, value=True)
+        return "" if value == placeholder else value
+
+    export_group = _menu_value(
+        MENU_SF6_HAIR_EXPORT_GROUP,
+        SF6_HAIR_EXPORT_GROUP_PLACEHOLDER,
+    )
+    joint_path = _menu_value(
+        MENU_SF6_HAIR_RIG_JOINT,
+        SF6_HAIR_RIG_JOINT_PLACEHOLDER,
+    )
+    normals_group = _menu_value(
+        MENU_SF6_UNIFIED_NORMALS_GROUP,
+        SF6_UNIFIED_NORMALS_GROUP_PLACEHOLDER,
+    )
+    rig_path = read_option_var_string(OPTION_VAR_SF6_HAIR_RIG_PATH)
+    part_name = cmds.textField(
+        FIELD_SF6_HAIR_PART_NAME,
+        query=True,
+        text=True,
+    ).strip()
 
     options = confirm_create_sf6_geometry(
+        rig_path=rig_path,
+        joint_path=joint_path,
+        normals_group=normals_group,
         fbx_path=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_FBX_PATH),
         mod_path=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_MOD_PATH),
     )
     if options is None:
         return
-    run_noesis, run_blender = options
-    if not run_noesis and not run_blender:
+    run_haircards, run_bind, run_normals, run_noesis, run_blender = options
+    if not any(options):
         show_completion_message("No SF6 geometry steps selected.")
         return
 
     stages = []
+    if run_normals:
+        stages.append(
+            {
+                "key": "sf6_geometry_normals",
+                "label": "Unified Normals (from sphere)",
+                "settings": "Vertex Normals only / World space",
+            }
+        )
+    if run_haircards or run_bind:
+        if run_haircards:
+            stages.append(
+                {
+                    "key": "sf6_geometry_hair_export",
+                    "label": "HairCards Export (temporary FBX)",
+                    "settings": "Exports the selected Outliner group",
+                }
+            )
+        rig_update_settings = (
+            "Replaces the named geometry and saves the next .ma increment"
+            if run_haircards
+            else "Binds the existing named geometry and saves the next .ma increment"
+        )
+        stages.append(
+            {
+                "key": "sf6_geometry_hair_import",
+                "label": "HairCards Rig Update",
+                "settings": rig_update_settings,
+            }
+        )
+    if run_bind:
+        stages.append(
+            {
+                "key": "sf6_geometry_hair_bind",
+                "label": "Bind To Skeleton Joint",
+                "settings": "100% vertex weights / Matching material assignment",
+            }
+        )
     if run_noesis:
         stages.append(
             {
@@ -3728,27 +4138,45 @@ def _show_sf6_geometry_options(*_):
             monitor.set_phase(key, label)
             _pump()
 
-        sf6_geometry_export.run_sf6_geometry(
-            noesis_install_dir=read_option_var_string(
-                OPTION_VAR_SF6_NOESIS_INSTALL_PATH
-            ),
-            blender_exe=read_option_var_string(
-                OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH
-            ),
-            fbx_dir=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_FBX_PATH),
-            mod_dir=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_MOD_PATH),
-            run_noesis=run_noesis,
-            run_blender=run_blender,
+        sf6_haircards_export.run_haircards_workflow(
+            export_group=export_group,
+            rig_path=rig_path,
+            part_name=part_name,
+            joint_path=joint_path,
+            normals_group=normals_group,
+            export_haircards=run_haircards,
+            bind_to_joint=run_bind,
+            transfer_normals=run_normals,
             start_stage=_start_stage,
             complete_stage=monitor.complete_texture,
             is_cancel_requested=monitor.is_cancel_requested,
-            pump_events=_pump,
             log_fn=_log,
         )
+        if run_noesis or run_blender:
+            sf6_geometry_export.run_sf6_geometry(
+                noesis_install_dir=read_option_var_string(
+                    OPTION_VAR_SF6_NOESIS_INSTALL_PATH
+                ),
+                blender_exe=read_option_var_string(
+                    OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH
+                ),
+                fbx_dir=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_FBX_PATH),
+                mod_dir=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_MOD_PATH),
+                run_noesis=run_noesis,
+                run_blender=run_blender,
+                start_stage=_start_stage,
+                complete_stage=monitor.complete_texture,
+                is_cancel_requested=monitor.is_cancel_requested,
+                pump_events=_pump,
+                log_fn=_log,
+            )
         monitor.finish(True, "Complete: SF6 geometry is ready.")
         show_completion_message("SF6 geometry created.")
         print("TASK COMPLETED")
-    except sf6_geometry_export.SF6GeometryCancelled:
+    except (
+        sf6_geometry_export.SF6GeometryCancelled,
+        sf6_haircards_export.SF6HairCardsCancelled,
+    ):
         monitor.finish(False, "Canceled by user.", canceled=True)
         show_completion_message("SF6 geometry creation canceled.")
     except Exception as error:

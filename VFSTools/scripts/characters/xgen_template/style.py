@@ -35,6 +35,10 @@ from characters.xgen_template.constants import (
     OPTION_VAR_TOOLTIPS_ENABLED,
     SF6_GEOMETRY_STEP_HOVER_BACKGROUND,
     SF6_GEOMETRY_STEP_HOVER_BORDER,
+    SF6_HAIR_HUE_50_STEP_HOVER_BACKGROUND,
+    SF6_HAIR_HUE_50_STEP_HOVER_BORDER,
+    SF6_HAIR_HUE_25_STEP_HOVER_BACKGROUND,
+    SF6_HAIR_HUE_25_STEP_HOVER_BORDER,
     STEP_1,
     STEP_2,
     STEP_3,
@@ -51,6 +55,11 @@ from characters.xgen_template.constants import (
     STEP_SF6_GEOMETRY_BLENDER,
     STEP_SF6_GEOMETRY_FBX,
     STEP_SF6_GEOMETRY_MOD,
+    STEP_SF6_HAIR_EXPORT_GROUP,
+    STEP_SF6_HAIR_RIG_FILE,
+    STEP_SF6_HAIR_PART_NAME,
+    STEP_SF6_HAIR_RIG_JOINT,
+    STEP_SF6_UNIFIED_NORMALS_GROUP,
     STEP_LABELS,
     TAB_LAYOUT_NAME,
     WINDOW_WIDTH,
@@ -639,8 +648,36 @@ def install_step_hover_effects():
             hover_filter = StepHoverFilter(
                 widget,
                 str(number),
+                hover_bg=SF6_HAIR_HUE_50_STEP_HOVER_BACKGROUND,
+                hover_border=SF6_HAIR_HUE_50_STEP_HOVER_BORDER,
+                parent=widget,
+            )
+        elif control_name in (
+            STEP_SF6_HAIR_EXPORT_GROUP,
+            STEP_SF6_HAIR_RIG_FILE,
+            STEP_SF6_HAIR_PART_NAME,
+        ):
+            hover_filter = StepHoverFilter(
+                widget,
+                str(number),
+                hover_bg="rgb(30, 60, 63)",
+                hover_border="rgb(21, 56, 66)",
+                parent=widget,
+            )
+        elif control_name == STEP_SF6_HAIR_RIG_JOINT:
+            hover_filter = StepHoverFilter(
+                widget,
+                str(number),
                 hover_bg=SF6_GEOMETRY_STEP_HOVER_BACKGROUND,
                 hover_border=SF6_GEOMETRY_STEP_HOVER_BORDER,
+                parent=widget,
+            )
+        elif control_name == STEP_SF6_UNIFIED_NORMALS_GROUP:
+            hover_filter = StepHoverFilter(
+                widget,
+                str(number),
+                hover_bg=SF6_HAIR_HUE_25_STEP_HOVER_BACKGROUND,
+                hover_border=SF6_HAIR_HUE_25_STEP_HOVER_BORDER,
                 parent=widget,
             )
         elif control_name in (

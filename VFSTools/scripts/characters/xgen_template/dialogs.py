@@ -28,6 +28,9 @@ _SF6_CHECKBOX_OPTION_VARS = (
     "xGenToolsSf6CopyToMod",
 )
 _SF6_GEOMETRY_CHECKBOX_OPTION_VARS = (
+    "xGenToolsSf6GeometryHairCardsImport",
+    "xGenToolsSf6GeometryBindToJoint",
+    "xGenToolsSf6GeometryUnifiedNormals",
     "xGenToolsSf6GeometryNoesisConvert",
     "xGenToolsSf6GeometryBlenderHierarchy",
 )
@@ -335,22 +338,49 @@ def confirm_create_sf6_mod_files(
     )
 
 
-def confirm_create_sf6_geometry(fbx_path="", mod_path=""):
+def confirm_create_sf6_geometry(
+    rig_path="",
+    joint_path="",
+    normals_group="",
+    fbx_path="",
+    mod_path="",
+):
     return _confirm_sf6_steps(
         "Create SF6 Geometry?",
         "Select which SF6 geometry step(s) to run:",
         (
             (
+                "HairCards Export/Import (maya rig)",
+                "../{}".format(os.path.basename(rig_path))
+                if rig_path
+                else "Hair Rig File",
+                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[0],
+            ),
+            (
+                "Bind To Skeleton Joint",
+                "..{}".format(joint_path.rsplit("|", 1)[-1])
+                if joint_path
+                else "Pick Hair Rig First",
+                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[1],
+            ),
+            (
+                "Unified Normals (from sphere)",
+                "..{}".format(normals_group)
+                if normals_group
+                else "Unified Normals Group",
+                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[2],
+            ),
+            (
                 "Convert .FBX into .230110883 (noesis)",
                 condensed_folder_path(fbx_path, last_folder_only=True)
                 if fbx_path
                 else "FBX Path",
-                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[0],
+                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[3],
             ),
             (
                 "Hierarchy & Material References (blender)",
                 condensed_folder_tail(mod_path) if mod_path else "MOD Path",
-                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[1],
+                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[4],
             ),
         ),
     )
