@@ -3065,8 +3065,7 @@ def _refresh_gs_curvetools_ui():
     mod_path = read_option_var_string(OPTION_VAR_GS_CURVETOOLS_MOD_PATH)
     has_valid_mod = bool(mod_path and os.path.isfile(mod_path))
     if has_valid_mod:
-        parent_folder = os.path.basename(os.path.dirname(mod_path))
-        display_text = "../{}".format(parent_folder) if parent_folder else os.path.basename(mod_path)
+        display_text = "../{}".format(os.path.basename(mod_path))
     else:
         display_text = GS_CURVETOOLS_PLACEHOLDER
     if cmds.iconTextButton(BUTTON_GS_CURVETOOLS_LOCATION, exists=True):
