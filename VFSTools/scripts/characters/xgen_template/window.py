@@ -2918,25 +2918,8 @@ def _toggle_tooltips_from_window(*_):
 def _sf6_path_row_specs():
     return (
         (
-            STEP_SF6_SBS,
-            1,
-            BUTTON_SF6_SBS_FOLDER,
-            BUTTON_SF6_SBS_LOCATION,
-            SF6_SBS_PLACEHOLDER,
-            OPTION_VAR_SF6_SBS_PATH,
-            OPTION_VAR_SF6_SBS_HISTORY,
-            True,
-            "Select Substance Designer .sbs File",
-            _tooltip(
-                245,
-                "<b><i>Select</i></b> the Substance Designer<br>"
-                "<b><i>.sbs file</i></b> (e.g. Hair_Texture_Repacking_06.sbs).<br>"
-                "Right-click the path box for saved history.",
-            ),
-        ),
-        (
             STEP_SF6_NOESIS_INSTALL,
-            2,
+            1,
             BUTTON_SF6_NOESIS_INSTALL_FOLDER,
             BUTTON_SF6_NOESIS_INSTALL_LOCATION,
             SF6_NOESIS_INSTALL_PLACEHOLDER,
@@ -2948,6 +2931,23 @@ def _sf6_path_row_specs():
                 245,
                 "<b><i>Select</i></b> the folder containing<br>"
                 "<b><i>Noesis.exe</i></b> (e.g. noesisv4474).<br>"
+                "Right-click the path box for saved history.",
+            ),
+        ),
+        (
+            STEP_SF6_SBS,
+            2,
+            BUTTON_SF6_SBS_FOLDER,
+            BUTTON_SF6_SBS_LOCATION,
+            SF6_SBS_PLACEHOLDER,
+            OPTION_VAR_SF6_SBS_PATH,
+            OPTION_VAR_SF6_SBS_HISTORY,
+            True,
+            "Select Substance Designer .sbs File",
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the Substance Designer<br>"
+                "<b><i>.sbs file</i></b> (e.g. Hair_Texture_Repacking_06.sbs).<br>"
                 "Right-click the path box for saved history.",
             ),
         ),
@@ -3193,12 +3193,10 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
             OPTION_VAR_SF6_MOD_FILES_PATH,
         ):
             display_text = condensed_folder_tail(current_path)
+        elif current_path.lower().endswith(".sbs"):
+            display_text = "../{}".format(os.path.basename(current_path))
         else:
-            parent_folder = (
-                os.path.basename(os.path.dirname(current_path))
-                if current_path.lower().endswith(".sbs")
-                else os.path.basename(os.path.normpath(current_path))
-            )
+            parent_folder = os.path.basename(os.path.normpath(current_path))
             display_text = (
                 "../{}".format(parent_folder)
                 if parent_folder
