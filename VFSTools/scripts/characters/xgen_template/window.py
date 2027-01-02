@@ -103,6 +103,14 @@ from characters.xgen_template.constants import (
     OPTION_VAR_TOOLTIPS_ENABLED,
     RENDER_FOLDER_PLACEHOLDER,
     ROW_NUMBER_WIDTH,
+    SF6_GEOMETRY_ACCENT_COLOR,
+    SF6_GEOMETRY_BUTTON_HOVER_BORDER_COLOR,
+    SF6_GEOMETRY_BUTTON_HOVER_COLOR,
+    SF6_GEOMETRY_BUTTON_PRESSED_BORDER_COLOR,
+    SF6_GEOMETRY_BUTTON_PRESSED_COLOR,
+    SF6_GEOMETRY_PATH_BORDER_COLOR,
+    SF6_GEOMETRY_PATH_PRESSED_COLOR,
+    SF6_GEOMETRY_ROW_COLOR,
     SCROLL_LAYOUT_NAME,
     SELECT_GROUP_LABEL,
     SELECTED_TEMPLATE_LABEL,
@@ -2183,6 +2191,8 @@ def _action_button(
     command,
     pressed_color,
     hover_color,
+    hover_border_color=None,
+    pressed_border_color=None,
     text_color="rgb(0, 0, 0)",
     hover_text_color=None,
     text_align="center",
@@ -2203,6 +2213,8 @@ def _action_button(
         hover_text_color=hover_text_color,
         pressed_text_color="white",
         text_align=text_align,
+        hover_border_color=hover_border_color,
+        pressed_border_color=pressed_border_color,
     )
 
 
@@ -2892,15 +2904,17 @@ def build_ui():
     _action_button(
         BUTTON_SF6_GEOMETRY,
         "SF6 GEOMETRY",
-        (0.42, 0.84, 0.88),
+        SF6_GEOMETRY_ACCENT_COLOR,
         _tooltip(
             270,
             "SF6 Geometry processing will be added next.<br>"
             "The selected Blender, FBX, and MOD paths are saved.",
         ),
         _show_sf6_geometry_options,
-        pressed_color=(31, 62, 65),
-        hover_color=(156, 255, 252),
+        pressed_color=SF6_GEOMETRY_BUTTON_PRESSED_COLOR,
+        hover_color=SF6_GEOMETRY_BUTTON_HOVER_COLOR,
+        hover_border_color=SF6_GEOMETRY_BUTTON_HOVER_BORDER_COLOR,
+        pressed_border_color=SF6_GEOMETRY_BUTTON_PRESSED_BORDER_COLOR,
         text_align="center",
     )
 
@@ -3334,6 +3348,11 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
             )
     else:
         display_text = placeholder
+    is_geometry_path = path_var in (
+        OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
+        OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
+        OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
+    )
     cmds.iconTextButton(
         loc_ctrl,
         edit=True,
@@ -3345,9 +3364,17 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         icon_ctrl,
         loc_ctrl,
         bool(current_path),
-        border_color="rgb(48, 99, 102)",
+        border_color=(
+            SF6_GEOMETRY_PATH_BORDER_COLOR
+            if is_geometry_path
+            else "rgb(48, 99, 102)"
+        ),
         hover_color="rgb(66, 66, 66)",
-        pressed_color="rgb(39, 74, 84)",
+        pressed_color=(
+            SF6_GEOMETRY_PATH_PRESSED_COLOR
+            if is_geometry_path
+            else "rgb(39, 74, 84)"
+        ),
         text_align="left",
         native_hover_color=(66.0 / 255.0,) * 3,
         text_left_padding=7,
@@ -3443,6 +3470,21 @@ def _build_sf6_path_row(
     help_html,
     file_filter=None,
 ):
+    is_geometry_path = path_var in (
+        OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
+        OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
+        OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
+    )
+    row_color = (
+        SF6_GEOMETRY_ROW_COLOR
+        if is_geometry_path
+        else (0.19, 0.39, 0.40)
+    )
+    number_color = (
+        SF6_GEOMETRY_ACCENT_COLOR
+        if is_geometry_path
+        else (0.42, 0.84, 0.88)
+    )
     cmds.separator(height=3, style="none")
     cmds.rowLayout(
         numberOfColumns=3,
@@ -3454,9 +3496,9 @@ def _build_sf6_path_row(
         ),
         columnAttach3=("both", "both", "both"),
         height=FIELD_ROW_HEIGHT,
-        backgroundColor=(0.19, 0.39, 0.40),
+        backgroundColor=row_color,
     )
-    _step_number(step_ctrl, number, number_color=(0.42, 0.84, 0.88))
+    _step_number(step_ctrl, number, number_color=number_color)
     cmds.text(step_ctrl, edit=True, font="boldLabelFont", annotation=help_html)
     browse_cb = lambda *_args: _choose_sf6_path(
         icon_ctrl,
@@ -3474,7 +3516,7 @@ def _build_sf6_path_row(
         image="folder-closed.png",
         width=22,
         height=FIELD_HEIGHT,
-        backgroundColor=(0.19, 0.39, 0.40),
+        backgroundColor=row_color,
         command=lambda *_args: _open_sf6_folder_in_explorer(
             read_option_var_string(path_var)
         ),
@@ -3503,18 +3545,93 @@ def _build_sf6_path_row(
 
 
 def _show_sf6_geometry_options(*_):
+    import maya.utils
+    from characters import sf6_geometry_export
+
     options = confirm_create_sf6_geometry(
         fbx_path=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_FBX_PATH),
         mod_path=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_MOD_PATH),
     )
     if options is None:
         return
-    if any(options):
-        show_completion_message(
-            "SF6 Geometry processing will be added in the next step."
-        )
-    else:
+    run_noesis, run_blender = options
+    if not run_noesis and not run_blender:
         show_completion_message("No SF6 geometry steps selected.")
+        return
+
+    stages = []
+    if run_noesis:
+        stages.append(
+            {
+                "key": "sf6_geometry_noesis",
+                "label": "Convert .FBX into .230110883 (noesis)",
+                "settings": "Headless ?cmode / Inject MESH",
+            }
+        )
+    if run_blender:
+        stages.append(
+            {
+                "key": "sf6_geometry_blender",
+                "label": "Hierarchy & Material References (blender)",
+                "settings": "Background RE Mesh import / export",
+            }
+        )
+
+    monitor = RenderProgressMonitor(
+        conversion_enabled=False,
+        stages=stages,
+        continue_on_finish=True,
+        title="SF6 Geometry Progress",
+    )
+    try:
+        monitor.start()
+        qt_app = load_qt().QtWidgets.QApplication.instance()
+
+        def _pump():
+            if qt_app is not None:
+                qt_app.processEvents()
+
+        def _log(message):
+            maya.utils.executeDeferred(lambda text=message: print(text))
+
+        def _start_stage(key, estimated_seconds, confidence, label):
+            monitor.start_texture(key, estimated_seconds, confidence)
+            monitor.set_phase(key, label)
+            _pump()
+
+        sf6_geometry_export.run_sf6_geometry(
+            noesis_install_dir=read_option_var_string(
+                OPTION_VAR_SF6_NOESIS_INSTALL_PATH
+            ),
+            blender_exe=read_option_var_string(
+                OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH
+            ),
+            fbx_dir=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_FBX_PATH),
+            mod_dir=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_MOD_PATH),
+            run_noesis=run_noesis,
+            run_blender=run_blender,
+            start_stage=_start_stage,
+            complete_stage=monitor.complete_texture,
+            is_cancel_requested=monitor.is_cancel_requested,
+            pump_events=_pump,
+            log_fn=_log,
+        )
+        monitor.finish(True, "Complete: SF6 geometry is ready.")
+        show_completion_message("SF6 geometry created.")
+        print("TASK COMPLETED")
+    except sf6_geometry_export.SF6GeometryCancelled:
+        monitor.finish(False, "Canceled by user.", canceled=True)
+        show_completion_message("SF6 geometry creation canceled.")
+    except Exception as error:
+        if monitor is not None:
+            try:
+                monitor.finish(False, "Failed: {}".format(error))
+            except OSError:
+                pass
+        cmds.warning(
+            "[X-Gen HairCards Tools] Create SF6 Geometry failed: {}".format(error)
+        )
+        show_message("Create SF6 Geometry Error", str(error), icon="critical")
 
 
 def _create_sf6_mod_files_from_window(*_):

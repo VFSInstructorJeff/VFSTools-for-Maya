@@ -30,6 +30,8 @@ from characters.xgen_template.constants import (
     MENU_TEMPLATE,
     MENU_TO_PREFIX,
     OPTION_VAR_TOOLTIPS_ENABLED,
+    SF6_GEOMETRY_STEP_HOVER_BACKGROUND,
+    SF6_GEOMETRY_STEP_HOVER_BORDER,
     STEP_1,
     STEP_2,
     STEP_3,
@@ -467,11 +469,15 @@ def _create_action_button_filter(
     normal_style,
     hover_text_color=None,
     text_align="center",
+    hover_border_color=None,
+    pressed_border_color=None,
 ):
     """Event filter that applies explicit colors during mouse and keyboard press / release."""
     QtCore = load_qt().QtCore
 
-    def color_style(color, text):
+    def color_style(color, text, border_color=None):
+        if border_color is None:
+            border_color = tuple(max(0, channel - 18) for channel in color)
         return (
             "QPushButton {{ background-color: rgb({}, {}, {}); "
             "border: 1px solid rgb({}, {}, {}); color: {}; "
@@ -480,9 +486,9 @@ def _create_action_button_filter(
                 color[0],
                 color[1],
                 color[2],
-                max(0, color[0] - 18),
-                max(0, color[1] - 18),
-                max(0, color[2] - 18),
+                border_color[0],
+                border_color[1],
+                border_color[2],
                 text,
                 text_align,
                 10 if text_align == "left" else 0,
@@ -491,8 +497,16 @@ def _create_action_button_filter(
             )
         )
 
-    hover_style = color_style(hover_color, hover_text_color or text_color)
-    pressed_style = color_style(pressed_color, pressed_text)
+    hover_style = color_style(
+        hover_color,
+        hover_text_color or text_color,
+        hover_border_color,
+    )
+    pressed_style = color_style(
+        pressed_color,
+        pressed_text,
+        pressed_border_color,
+    )
 
     class ActionButtonFilter(QtCore.QObject):
         def eventFilter(self, watched, event):
@@ -528,6 +542,8 @@ def style_action_button(
     font_weight="bold",
     hover_text_color=None,
     text_align="center",
+    hover_border_color=None,
+    pressed_border_color=None,
 ):
     button = find_widget(control_name)
     if button is None:
@@ -550,6 +566,8 @@ def style_action_button(
         normal_style,
         hover_text_color=hover_text_color,
         text_align=text_align,
+        hover_border_color=hover_border_color,
+        pressed_border_color=pressed_border_color,
     )
     button.installEventFilter(effect)
     _ACTION_BUTTON_FILTERS.append(effect)
@@ -610,13 +628,22 @@ def install_step_hover_effects():
                 parent=widget,
             )
         elif control_name in (
+            STEP_SF6_GEOMETRY_BLENDER,
+            STEP_SF6_GEOMETRY_FBX,
+            STEP_SF6_GEOMETRY_MOD,
+        ):
+            hover_filter = StepHoverFilter(
+                widget,
+                str(number),
+                hover_bg=SF6_GEOMETRY_STEP_HOVER_BACKGROUND,
+                hover_border=SF6_GEOMETRY_STEP_HOVER_BORDER,
+                parent=widget,
+            )
+        elif control_name in (
             STEP_SF6_SBS,
             STEP_SF6_NOESIS_INSTALL,
             STEP_SF6_NOESIS_EXPORT,
             STEP_SF6_MOD_FILES,
-            STEP_SF6_GEOMETRY_BLENDER,
-            STEP_SF6_GEOMETRY_FBX,
-            STEP_SF6_GEOMETRY_MOD,
         ):
             hover_filter = StepHoverFilter(
                 widget,
