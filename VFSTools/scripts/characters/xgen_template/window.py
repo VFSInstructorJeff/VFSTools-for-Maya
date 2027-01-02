@@ -3311,8 +3311,12 @@ def _launch_gs_curvetools(*_):
 def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
     current_path = read_option_var_string(path_var)
     if current_path:
-        if path_var in (
-            OPTION_VAR_SF6_NOESIS_EXPORT_PATH,
+        if path_var == OPTION_VAR_SF6_NOESIS_EXPORT_PATH:
+            display_text = condensed_folder_path(
+                current_path,
+                last_folder_only=True,
+            )
+        elif path_var in (
             OPTION_VAR_SF6_MOD_FILES_PATH,
             OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
         ):
