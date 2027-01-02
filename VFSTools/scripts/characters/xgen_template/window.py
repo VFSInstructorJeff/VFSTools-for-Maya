@@ -138,6 +138,7 @@ from characters.xgen_template.constants import (
     WORKSPACE_CONTROL_NAME,
 )
 from characters.xgen_template.dialogs import (
+    confirm_create_sf6_geometry,
     confirm_create_sf6_mod_files,
     confirm_render_textures_run,
     confirm_save_all_overwrites,
@@ -2897,7 +2898,7 @@ def build_ui():
             "SF6 Geometry processing will be added next.<br>"
             "The selected Blender, FBX, and MOD paths are saved.",
         ),
-        _sf6_geometry_not_implemented,
+        _show_sf6_geometry_options,
         pressed_color=(31, 62, 65),
         hover_color=(156, 255, 252),
         text_align="center",
@@ -3497,11 +3498,19 @@ def _build_sf6_path_row(
     _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var)
 
 
-def _sf6_geometry_not_implemented(*_):
-    show_message(
-        "SF6 Geometry",
-        "SF6 Geometry processing will be added in the next step.",
+def _show_sf6_geometry_options(*_):
+    options = confirm_create_sf6_geometry(
+        fbx_path=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_FBX_PATH),
+        mod_path=read_option_var_string(OPTION_VAR_SF6_GEOMETRY_MOD_PATH),
     )
+    if options is None:
+        return
+    if any(options):
+        show_completion_message(
+            "SF6 Geometry processing will be added in the next step."
+        )
+    else:
+        show_completion_message("No SF6 geometry steps selected.")
 
 
 def _create_sf6_mod_files_from_window(*_):

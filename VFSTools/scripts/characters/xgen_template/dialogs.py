@@ -27,6 +27,10 @@ _SF6_CHECKBOX_OPTION_VARS = (
     "xGenToolsSf6NoesisConvert",
     "xGenToolsSf6CopyToMod",
 )
+_SF6_GEOMETRY_CHECKBOX_OPTION_VARS = (
+    "xGenToolsSf6GeometryNoesisConvert",
+    "xGenToolsSf6GeometryBlenderHierarchy",
+)
 
 
 def show_message(title, message, icon="information"):
@@ -304,16 +308,63 @@ def confirm_create_sf6_mod_files(
     noesis_export_dir="",
     mod_files_dir="",
 ):
-    dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
-        "Create SF6 Textures?"
+    return _confirm_sf6_steps(
+        "Create SF6 Textures?",
+        "Select which SF6 texture step(s) to run:",
+        (
+            (
+                "SF6 Textures Repack (substance designer)",
+                os.path.basename(sbs_path) if sbs_path else "Default .sbs file",
+                _SF6_CHECKBOX_OPTION_VARS[0],
+            ),
+            (
+                "Texture Format Conversion (noesis)",
+                condensed_folder_tail(noesis_export_dir)
+                if noesis_export_dir
+                else "Default Noesis export folder",
+                _SF6_CHECKBOX_OPTION_VARS[1],
+            ),
+            (
+                "Copy Textures To MOD (fluffy mod manager)",
+                condensed_folder_tail(mod_files_dir)
+                if mod_files_dir
+                else "Default MOD files folder",
+                _SF6_CHECKBOX_OPTION_VARS[2],
+            ),
+        ),
     )
+
+
+def confirm_create_sf6_geometry(fbx_path="", mod_path=""):
+    return _confirm_sf6_steps(
+        "Create SF6 Geometry?",
+        "Select which SF6 geometry step(s) to run:",
+        (
+            (
+                "Convert .FBX into .230110883 (noesis)",
+                condensed_folder_path(fbx_path, last_folder_only=True)
+                if fbx_path
+                else "FBX Path",
+                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[0],
+            ),
+            (
+                "Hierarchy & Material References (blender)",
+                condensed_folder_tail(mod_path) if mod_path else "MOD Path",
+                _SF6_GEOMETRY_CHECKBOX_OPTION_VARS[1],
+            ),
+        ),
+    )
+
+
+def _confirm_sf6_steps(title, intro_text, options):
+    dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(title)
     dialog.setMinimumWidth(420)
     rich_text = getattr(QtCore.Qt, "RichText", None)
     if rich_text is None:
         rich_text = QtCore.Qt.TextFormat.RichText
 
     intro = QtWidgets.QLabel(
-        "<b><i>Select which SF6 texture step(s) to run:</i></b>",
+        "<b><i>{}</i></b>".format(html.escape(intro_text, quote=True)),
         dialog,
     )
     intro.setTextFormat(rich_text)
@@ -321,7 +372,8 @@ def confirm_create_sf6_mod_files(
     content_layout.addWidget(intro)
     content_layout.addSpacing(6)
 
-    def add_sf6_option(label, detail_text, option_var_name):
+    checkboxes = []
+    for label, detail_text, option_var_name in options:
         option_layout = QtWidgets.QHBoxLayout()
         option_layout.setSpacing(4)
         option_layout.setContentsMargins(0, 0, 0, 0)
@@ -351,27 +403,7 @@ def confirm_create_sf6_mod_files(
         option_layout.addWidget(detail)
         content_layout.addLayout(option_layout)
         content_layout.addSpacing(5)
-        return checkbox
-
-    repack_checkbox = add_sf6_option(
-        "SF6 Textures Repack (substance designer)",
-        os.path.basename(sbs_path) if sbs_path else "Default .sbs file",
-        _SF6_CHECKBOX_OPTION_VARS[0],
-    )
-    noesis_checkbox = add_sf6_option(
-        "Texture Format Conversion (noesis)",
-        condensed_folder_tail(noesis_export_dir)
-        if noesis_export_dir
-        else "Default Noesis export folder",
-        _SF6_CHECKBOX_OPTION_VARS[1],
-    )
-    copy_checkbox = add_sf6_option(
-        "Copy Textures To MOD (fluffy mod manager)",
-        condensed_folder_tail(mod_files_dir)
-        if mod_files_dir
-        else "Default MOD files folder",
-        _SF6_CHECKBOX_OPTION_VARS[2],
-    )
+        checkboxes.append(checkbox)
 
     button_row = QtWidgets.QHBoxLayout()
     button_row.addStretch(1)
@@ -395,11 +427,7 @@ def confirm_create_sf6_mod_files(
         accepted = QtWidgets.QDialog.DialogCode.Accepted
     if dialog.result() != accepted:
         return None
-    return (
-        repack_checkbox.isChecked(),
-        noesis_checkbox.isChecked(),
-        copy_checkbox.isChecked(),
-    )
+    return tuple(checkbox.isChecked() for checkbox in checkboxes)
 
 
 def _open_template_folder(folder_path):
