@@ -14,7 +14,10 @@ from characters.xgen_template.constants import (
     BUTTON_SAVE_ALL_TEMPLATES,
     BUTTON_SAVE_TEMPLATE,
     BUTTON_SF6_GEOMETRY,
+    CREATE_SCROLL_LAYOUT_NAME,
     DROPDOWN_MENUS,
+    EXPORT_SCROLL_LAYOUT_NAME,
+    FOOTER_ROW_HEIGHT,
     FIELD_COLOR,
     FOOTER_AUTHOR,
     FOOTER_HELP,
@@ -49,6 +52,7 @@ from characters.xgen_template.constants import (
     STEP_SF6_GEOMETRY_FBX,
     STEP_SF6_GEOMETRY_MOD,
     STEP_LABELS,
+    TAB_LAYOUT_NAME,
     WINDOW_WIDTH,
     WORKSPACE_CONTROL_NAME,
 )
@@ -847,6 +851,57 @@ def set_workspace_control_fixed_width():
     if control is None:
         raise RuntimeError("Maya could not find the X-GenTools workspace control.")
 
+    tab_layout = find_widget(TAB_LAYOUT_NAME, QtWidgets.QTabWidget)
+    if tab_layout is None:
+        raise RuntimeError("Maya could not find the X-GenTools tab layout.")
+
+    def fit_tab_content():
+        QtWidgets.QApplication.processEvents()
+        content_heights = []
+        for layout_name in (
+            CREATE_SCROLL_LAYOUT_NAME,
+            EXPORT_SCROLL_LAYOUT_NAME,
+        ):
+            scroll_widget = find_widget(layout_name)
+            if scroll_widget is None:
+                raise RuntimeError(
+                    "Maya could not find the X-GenTools page '{}'.".format(
+                        layout_name
+                    )
+                )
+            for scroll_area in scroll_widget.findChildren(
+                QtWidgets.QScrollArea
+            ):
+                content_widget = scroll_area.widget()
+                if content_widget is not None:
+                    content_heights.append(
+                        content_widget.sizeHint().height()
+                    )
+
+        if not content_heights:
+            raise RuntimeError("Could not determine the X-GenTools page heights.")
+
+        tab_bar = tab_layout.findChild(QtWidgets.QTabBar)
+        if tab_bar is None:
+            raise RuntimeError("Maya could not find the X-GenTools tab bar.")
+
+        margins = tab_layout.contentsMargins()
+        tab_height = (
+            max(content_heights)
+            + tab_bar.sizeHint().height()
+            + margins.top()
+            + margins.bottom()
+            + 8
+        )
+        tab_layout.setMinimumHeight(tab_height)
+        tab_layout.resize(tab_layout.width(), tab_height)
+
+        footer_height = FOOTER_ROW_HEIGHT
+        required_height = tab_height + footer_height + 8
+        control.setMinimumHeight(required_height)
+        control.updateGeometry()
+        QtWidgets.QApplication.processEvents()
+
     def fit_floating_window():
         if not is_valid(control):
             return
@@ -905,4 +960,5 @@ def set_workspace_control_fixed_width():
     control.setFixedWidth(WINDOW_WIDTH)
     control.updateGeometry()
     QtWidgets.QApplication.processEvents()
+    fit_tab_content()
     fit_floating_window()

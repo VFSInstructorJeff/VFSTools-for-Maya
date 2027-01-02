@@ -4,7 +4,9 @@ import os
 import re
 
 WORKSPACE_CONTROL_NAME = "xGenToolsWorkspaceControl"
-SCROLL_LAYOUT_NAME = "xGenToolsScrollLayout"
+TAB_LAYOUT_NAME = "xGenToolsTabLayout"
+CREATE_SCROLL_LAYOUT_NAME = "xGenToolsCreateScrollLayout"
+EXPORT_SCROLL_LAYOUT_NAME = "xGenToolsExportScrollLayout"
 LEGACY_WINDOW_NAME = "xGenToolsWindow"
 WINDOW_TITLE = "X-Gen HairCards Tools"
 

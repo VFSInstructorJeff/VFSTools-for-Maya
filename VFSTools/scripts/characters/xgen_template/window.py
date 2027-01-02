@@ -52,11 +52,13 @@ from characters.xgen_template.constants import (
     BUTTON_SF6_GEOMETRY_FBX_LOCATION,
     BUTTON_SF6_GEOMETRY_MOD_FOLDER,
     BUTTON_SF6_GEOMETRY_MOD_LOCATION,
+    CREATE_SCROLL_LAYOUT_NAME,
     CLEAN_START_BODY_BACKGROUND,
     CLEAN_START_HEADER_BACKGROUND,
     FIELD_COLOR,
     FIELD_HEIGHT,
     FIELD_ROW_HEIGHT,
+    EXPORT_SCROLL_LAYOUT_NAME,
     FOOTER_AUTHOR,
     FOOTER_HELP,
     FOOTER_ROW_HEIGHT,
@@ -111,7 +113,6 @@ from characters.xgen_template.constants import (
     SF6_GEOMETRY_PATH_BORDER_COLOR,
     SF6_GEOMETRY_PATH_PRESSED_COLOR,
     SF6_GEOMETRY_ROW_COLOR,
-    SCROLL_LAYOUT_NAME,
     SELECT_GROUP_LABEL,
     SELECTED_TEMPLATE_LABEL,
     SECTION_HEADER_HEIGHT,
@@ -139,6 +140,7 @@ from characters.xgen_template.constants import (
     STEP_SF6_NOESIS_INSTALL,
     STEP_SF6_SBS,
     STEP_NUMBER_COLOR,
+    TAB_LAYOUT_NAME,
     WINDOW_CONTENT_WIDTH,
     WINDOW_HEIGHT,
     WINDOW_TITLE,
@@ -2346,34 +2348,28 @@ def _persist_curves_group_selection(*_):
 
 
 def build_ui():
-    if cmds.scrollLayout(SCROLL_LAYOUT_NAME, exists=True):
-        cmds.deleteUI(SCROLL_LAYOUT_NAME)
     # Maya may rebuild retained workspace controls and run the shelf command too.
     for child in cmds.layout(WORKSPACE_CONTROL_NAME, query=True, childArray=True) or []:
         cmds.deleteUI(child)
     cmds.setParent(WORKSPACE_CONTROL_NAME)
+    cmds.columnLayout(
+        adjustableColumn=True,
+        rowSpacing=0,
+        columnAttach=("both", 4),
+        columnOffset=("right", 1),
+    )
+    cmds.tabLayout(
+        TAB_LAYOUT_NAME,
+        innerMarginWidth=0,
+        innerMarginHeight=0,
+        childResizable=True,
+    )
     cmds.scrollLayout(
-        SCROLL_LAYOUT_NAME,
+        CREATE_SCROLL_LAYOUT_NAME,
         horizontalScrollBarThickness=0,
         verticalScrollBarThickness=16,
         childResizable=True,
     )
-    try:
-        from characters.xgen_template.qt import find_widget
-
-        qt = load_qt()
-        scroll_widget = find_widget(SCROLL_LAYOUT_NAME)
-        if scroll_widget is not None:
-            for scroll_area in [scroll_widget] + scroll_widget.findChildren(
-                qt.QtWidgets.QScrollArea
-            ):
-                if isinstance(scroll_area, qt.QtWidgets.QScrollArea):
-                    policy = getattr(qt.QtCore.Qt, "ScrollBarAlwaysOff", None)
-                    if policy is None:
-                        policy = qt.QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-                    scroll_area.setHorizontalScrollBarPolicy(policy)
-    except Exception:
-        pass
     cmds.columnLayout(
         adjustableColumn=True,
         rowSpacing=0,
@@ -2831,6 +2827,22 @@ def build_ui():
     )
     _refresh_gs_curvetools_ui()
 
+    cmds.setParent("..")
+    cmds.setParent("..")
+
+    cmds.scrollLayout(
+        EXPORT_SCROLL_LAYOUT_NAME,
+        horizontalScrollBarThickness=0,
+        verticalScrollBarThickness=16,
+        childResizable=True,
+    )
+    cmds.columnLayout(
+        adjustableColumn=True,
+        rowSpacing=0,
+        columnAttach=("both", 4),
+        columnOffset=("right", 1),
+    )
+
     # SF6 Mod Files workflow: 4 persistent path selectors + SF6 TEXTURES button
     cmds.separator(height=4, style="none")
     cmds.separator(style="single", height=5)
@@ -2898,8 +2910,6 @@ def build_ui():
             file_filter=file_filter,
         )
 
-    install_step_hover_effects()
-
     cmds.separator(height=3, style="none")
     _action_button(
         BUTTON_SF6_GEOMETRY,
@@ -2907,8 +2917,8 @@ def build_ui():
         SF6_GEOMETRY_ACCENT_COLOR,
         _tooltip(
             270,
-            "SF6 Geometry processing will be added next.<br>"
-            "The selected Blender, FBX, and MOD paths are saved.",
+            "Converts the selected FBX with Noesis, then imports<br>"
+            "and exports the RE Mesh in Blender to the selected MOD folder.",
         ),
         _show_sf6_geometry_options,
         pressed_color=SF6_GEOMETRY_BUTTON_PRESSED_COLOR,
@@ -2917,6 +2927,40 @@ def build_ui():
         pressed_border_color=SF6_GEOMETRY_BUTTON_PRESSED_BORDER_COLOR,
         text_align="center",
     )
+
+    install_step_hover_effects()
+    cmds.setParent("..")
+    cmds.setParent("..")
+    cmds.tabLayout(
+        TAB_LAYOUT_NAME,
+        edit=True,
+        tabLabel=(
+            (CREATE_SCROLL_LAYOUT_NAME, "Create"),
+            (EXPORT_SCROLL_LAYOUT_NAME, "Export"),
+        ),
+    )
+
+    try:
+        qt = load_qt()
+        for layout_name in (
+            CREATE_SCROLL_LAYOUT_NAME,
+            EXPORT_SCROLL_LAYOUT_NAME,
+        ):
+            scroll_widget = find_widget(layout_name)
+            if scroll_widget is None:
+                continue
+            for scroll_area in [scroll_widget] + scroll_widget.findChildren(
+                qt.QtWidgets.QScrollArea
+            ):
+                if isinstance(scroll_area, qt.QtWidgets.QScrollArea):
+                    policy = getattr(qt.QtCore.Qt, "ScrollBarAlwaysOff", None)
+                    if policy is None:
+                        policy = qt.QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                    scroll_area.setHorizontalScrollBarPolicy(policy)
+    except Exception:
+        pass
+
+    cmds.setParent("..")
 
     # Footer
     cmds.separator(height=2, style="none")
@@ -2973,9 +3017,6 @@ def build_ui():
     install_fast_tooltips()
     _install_render_group_tooltips()
     set_footer_text_color()
-    cmds.setParent("..")
-
-    cmds.setParent("..")
     cmds.setParent("..")
     set_workspace_control_fixed_width()
 
