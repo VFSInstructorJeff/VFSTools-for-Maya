@@ -52,6 +52,14 @@ from characters.xgen_template.constants import (
     BUTTON_SF6_GEOMETRY_FBX_LOCATION,
     BUTTON_SF6_GEOMETRY_MOD_FOLDER,
     BUTTON_SF6_GEOMETRY_MOD_LOCATION,
+    BUTTON_SF6_EXPORT_PATH_01_FOLDER,
+    BUTTON_SF6_EXPORT_PATH_01_LOCATION,
+    BUTTON_SF6_EXPORT_PATH_02_FOLDER,
+    BUTTON_SF6_EXPORT_PATH_02_LOCATION,
+    BUTTON_SF6_EXPORT_PATH_03_FOLDER,
+    BUTTON_SF6_EXPORT_PATH_03_LOCATION,
+    BUTTON_SF6_EXPORT_PATH_04_FOLDER,
+    BUTTON_SF6_EXPORT_PATH_04_LOCATION,
     CREATE_SCROLL_LAYOUT_NAME,
     CLEAN_START_BODY_BACKGROUND,
     CLEAN_START_HEADER_BACKGROUND,
@@ -113,6 +121,12 @@ from characters.xgen_template.constants import (
     SF6_GEOMETRY_PATH_BORDER_COLOR,
     SF6_GEOMETRY_PATH_PRESSED_COLOR,
     SF6_GEOMETRY_ROW_COLOR,
+    SF6_EXPORT_PATH_01_PLACEHOLDER,
+    SF6_EXPORT_PATH_02_PLACEHOLDER,
+    SF6_EXPORT_PATH_03_PLACEHOLDER,
+    SF6_EXPORT_PATH_04_PLACEHOLDER,
+    SF6_EXPORT_PATH_HISTORY_OPTION_VARS,
+    SF6_EXPORT_PATH_OPTION_VARS,
     SELECT_GROUP_LABEL,
     SELECTED_TEMPLATE_LABEL,
     SECTION_HEADER_HEIGHT,
@@ -2928,6 +2942,32 @@ def build_ui():
         text_align="center",
     )
 
+    for (
+        icon_ctrl,
+        loc_ctrl,
+        placeholder,
+        path_var,
+        hist_var,
+        path_number,
+    ) in _sf6_export_path_row_specs():
+        _build_sf6_path_row(
+            None,
+            None,
+            icon_ctrl,
+            loc_ctrl,
+            placeholder,
+            path_var,
+            hist_var,
+            False,
+            "Select Export Folder {}".format(path_number),
+            _tooltip(
+                245,
+                "<b><i>Select</i></b> the folder for export path {}.<br>"
+                "Right-click the path box for saved history.".format(path_number),
+            ),
+            show_number=False,
+        )
+
     install_step_hover_effects()
     cmds.setParent("..")
     cmds.setParent("..")
@@ -3168,6 +3208,43 @@ def _sf6_geometry_path_row_specs():
     )
 
 
+def _sf6_export_path_row_specs():
+    return (
+        (
+            BUTTON_SF6_EXPORT_PATH_01_FOLDER,
+            BUTTON_SF6_EXPORT_PATH_01_LOCATION,
+            SF6_EXPORT_PATH_01_PLACEHOLDER,
+            SF6_EXPORT_PATH_OPTION_VARS[0],
+            SF6_EXPORT_PATH_HISTORY_OPTION_VARS[0],
+            "01",
+        ),
+        (
+            BUTTON_SF6_EXPORT_PATH_02_FOLDER,
+            BUTTON_SF6_EXPORT_PATH_02_LOCATION,
+            SF6_EXPORT_PATH_02_PLACEHOLDER,
+            SF6_EXPORT_PATH_OPTION_VARS[1],
+            SF6_EXPORT_PATH_HISTORY_OPTION_VARS[1],
+            "02",
+        ),
+        (
+            BUTTON_SF6_EXPORT_PATH_03_FOLDER,
+            BUTTON_SF6_EXPORT_PATH_03_LOCATION,
+            SF6_EXPORT_PATH_03_PLACEHOLDER,
+            SF6_EXPORT_PATH_OPTION_VARS[2],
+            SF6_EXPORT_PATH_HISTORY_OPTION_VARS[2],
+            "03",
+        ),
+        (
+            BUTTON_SF6_EXPORT_PATH_04_FOLDER,
+            BUTTON_SF6_EXPORT_PATH_04_LOCATION,
+            SF6_EXPORT_PATH_04_PLACEHOLDER,
+            SF6_EXPORT_PATH_OPTION_VARS[3],
+            SF6_EXPORT_PATH_HISTORY_OPTION_VARS[3],
+            "04",
+        ),
+    )
+
+
 def _read_path_history(option_var_name):
     raw = read_option_var_string(option_var_name, "[]")
     try:
@@ -3374,8 +3451,8 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         elif path_var in (
             OPTION_VAR_SF6_MOD_FILES_PATH,
             OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
-        ):
-            display_text = condensed_folder_tail(current_path)
+        ) + SF6_EXPORT_PATH_OPTION_VARS:
+            display_text = condensed_folder_tail(current_path, folder_count=3)
         elif current_path.lower().endswith(".sbs") or (
             path_var == OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH
         ):
@@ -3393,7 +3470,7 @@ def _refresh_sf6_path_display(icon_ctrl, loc_ctrl, placeholder, path_var):
         OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
         OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
         OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
-    )
+    ) or path_var in SF6_EXPORT_PATH_OPTION_VARS
     cmds.iconTextButton(
         loc_ctrl,
         edit=True,
@@ -3510,12 +3587,13 @@ def _build_sf6_path_row(
     caption,
     help_html,
     file_filter=None,
+    show_number=True,
 ):
     is_geometry_path = path_var in (
         OPTION_VAR_SF6_GEOMETRY_BLENDER_PATH,
         OPTION_VAR_SF6_GEOMETRY_FBX_PATH,
         OPTION_VAR_SF6_GEOMETRY_MOD_PATH,
-    )
+    ) or path_var in SF6_EXPORT_PATH_OPTION_VARS
     row_color = (
         SF6_GEOMETRY_ROW_COLOR
         if is_geometry_path
@@ -3527,20 +3605,30 @@ def _build_sf6_path_row(
         else (0.42, 0.84, 0.88)
     )
     cmds.separator(height=3, style="none")
-    cmds.rowLayout(
-        numberOfColumns=3,
-        adjustableColumn=3,
-        columnWidth3=(
-            ROW_NUMBER_WIDTH,
-            22,
-            WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH - 22,
-        ),
-        columnAttach3=("both", "both", "both"),
-        height=FIELD_ROW_HEIGHT,
-        backgroundColor=row_color,
-    )
-    _step_number(step_ctrl, number, number_color=number_color)
-    cmds.text(step_ctrl, edit=True, font="boldLabelFont", annotation=help_html)
+    if show_number:
+        cmds.rowLayout(
+            numberOfColumns=3,
+            adjustableColumn=3,
+            columnWidth3=(
+                ROW_NUMBER_WIDTH,
+                22,
+                WINDOW_CONTENT_WIDTH - ROW_NUMBER_WIDTH - 22,
+            ),
+            columnAttach3=("both", "both", "both"),
+            height=FIELD_ROW_HEIGHT,
+            backgroundColor=row_color,
+        )
+        _step_number(step_ctrl, number, number_color=number_color)
+        cmds.text(step_ctrl, edit=True, font="boldLabelFont", annotation=help_html)
+    else:
+        cmds.rowLayout(
+            numberOfColumns=2,
+            adjustableColumn=2,
+            columnWidth2=(22, WINDOW_CONTENT_WIDTH - 22),
+            columnAttach2=("both", "both"),
+            height=FIELD_ROW_HEIGHT,
+            backgroundColor=row_color,
+        )
     browse_cb = lambda *_args: _choose_sf6_path(
         icon_ctrl,
         loc_ctrl,

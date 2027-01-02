@@ -44,6 +44,18 @@ SF6_GEOMETRY_FBX_PLACEHOLDER = "FBX Path"
 BUTTON_SF6_GEOMETRY_MOD_FOLDER = "xGenToolsSf6GeometryModFolderButton"
 BUTTON_SF6_GEOMETRY_MOD_LOCATION = "xGenToolsSf6GeometryModLocationButton"
 SF6_GEOMETRY_MOD_PLACEHOLDER = "MOD Path"
+BUTTON_SF6_EXPORT_PATH_01_FOLDER = "xGenToolsSf6ExportPath01FolderButton"
+BUTTON_SF6_EXPORT_PATH_01_LOCATION = "xGenToolsSf6ExportPath01LocationButton"
+SF6_EXPORT_PATH_01_PLACEHOLDER = "Folder Path 01"
+BUTTON_SF6_EXPORT_PATH_02_FOLDER = "xGenToolsSf6ExportPath02FolderButton"
+BUTTON_SF6_EXPORT_PATH_02_LOCATION = "xGenToolsSf6ExportPath02LocationButton"
+SF6_EXPORT_PATH_02_PLACEHOLDER = "Folder Path 02"
+BUTTON_SF6_EXPORT_PATH_03_FOLDER = "xGenToolsSf6ExportPath03FolderButton"
+BUTTON_SF6_EXPORT_PATH_03_LOCATION = "xGenToolsSf6ExportPath03LocationButton"
+SF6_EXPORT_PATH_03_PLACEHOLDER = "Folder Path 03"
+BUTTON_SF6_EXPORT_PATH_04_FOLDER = "xGenToolsSf6ExportPath04FolderButton"
+BUTTON_SF6_EXPORT_PATH_04_LOCATION = "xGenToolsSf6ExportPath04LocationButton"
+SF6_EXPORT_PATH_04_PLACEHOLDER = "Folder Path 04"
 BUTTON_GS_CURVETOOLS_FOLDER = "xGenToolsGsCurveToolsFolderButton"
 BUTTON_GS_CURVETOOLS_LOCATION = "xGenToolsGsCurveToolsLocationButton"
 GS_CURVETOOLS_PLACEHOLDER = "GS Curve Tools.mod"
@@ -203,6 +215,18 @@ OPTION_VAR_SF6_GEOMETRY_FBX_PATH = "xGenTools_Sf6GeometryFbxPath"
 OPTION_VAR_SF6_GEOMETRY_FBX_HISTORY = "xGenTools_Sf6GeometryFbxHistory"
 OPTION_VAR_SF6_GEOMETRY_MOD_PATH = "xGenTools_Sf6GeometryModPath"
 OPTION_VAR_SF6_GEOMETRY_MOD_HISTORY = "xGenTools_Sf6GeometryModHistory"
+SF6_EXPORT_PATH_OPTION_VARS = (
+    "xGenTools_Sf6ExportPath01",
+    "xGenTools_Sf6ExportPath02",
+    "xGenTools_Sf6ExportPath03",
+    "xGenTools_Sf6ExportPath04",
+)
+SF6_EXPORT_PATH_HISTORY_OPTION_VARS = (
+    "xGenTools_Sf6ExportPath01History",
+    "xGenTools_Sf6ExportPath02History",
+    "xGenTools_Sf6ExportPath03History",
+    "xGenTools_Sf6ExportPath04History",
+)
 OPTION_VAR_GS_CURVETOOLS_MOD_PATH = "xGenTools_GsCurveToolsModPath"
 
 # Dropdown labels
