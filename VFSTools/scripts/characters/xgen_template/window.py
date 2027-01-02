@@ -2799,7 +2799,7 @@ def build_ui():
     )
     _refresh_gs_curvetools_ui()
 
-    # SF6 Mod Files workflow: 4 persistent path selectors + CREATE SF6 MOD FILES button
+    # SF6 Mod Files workflow: 4 persistent path selectors + SF6 TEXTURES button
     cmds.separator(height=4, style="none")
     cmds.separator(style="single", height=5)
     for step_ctrl, number, icon_ctrl, loc_ctrl, placeholder, path_var, hist_var, is_file, caption, help_html in _sf6_path_row_specs():
@@ -2821,7 +2821,7 @@ def build_ui():
     cmds.separator(height=3, style="none")
     _action_button(
         BUTTON_CREATE_SF6_MOD_FILES,
-        "CREATE SF6 MOD FILES",
+        "SF6 TEXTURES",
         (0.42, 0.84, 0.88),
         _tooltip(
             270,

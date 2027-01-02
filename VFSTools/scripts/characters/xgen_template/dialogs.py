@@ -305,7 +305,7 @@ def confirm_create_sf6_mod_files(
     mod_files_dir="",
 ):
     dialog, layout, content_layout, QtCore, QtWidgets = _warning_dialog(
-        "Create SF6 Mod Files?"
+        "Create SF6 Textures?"
     )
     dialog.setMinimumWidth(420)
     rich_text = getattr(QtCore.Qt, "RichText", None)
@@ -313,7 +313,7 @@ def confirm_create_sf6_mod_files(
         rich_text = QtCore.Qt.TextFormat.RichText
 
     intro = QtWidgets.QLabel(
-        "<b><i>Select which SF6 mod file step(s) to run:</i></b>",
+        "<b><i>Select which SF6 texture step(s) to run:</i></b>",
         dialog,
     )
     intro.setTextFormat(rich_text)
